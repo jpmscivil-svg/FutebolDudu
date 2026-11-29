@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/row_root" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="11dp" android:paddingBottom="11dp">
+ <ImageView android:id="@+id/row_photo" android:layout_width="76dp" android:layout_height="66dp" android:scaleType="centerCrop" android:layout_marginEnd="10dp" android:background="@drawable/photo_bg" android:contentDescription="Fotografia da notícia"/>
+ <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+  <TextView android:id="@+id/row_meta" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#B8F36B" android:textSize="10sp" android:maxLines="1"/>
+  <TextView android:id="@+id/row_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#F2F4F6" android:textStyle="bold" android:textSize="15sp" android:maxLines="4" android:ellipsize="end"/>
+ </LinearLayout>
+</LinearLayout>

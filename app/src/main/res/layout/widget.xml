@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_bg">
+ <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+  <TextView android:id="@+id/widget_open" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:gravity="center_vertical" android:text="FUTEBOL  DUDU" android:textColor="#B8F36B" android:textStyle="bold" android:textSize="18sp"/>
+  <TextView android:id="@+id/widget_refresh" android:layout_width="48dp" android:layout_height="48dp" android:gravity="center" android:text="↻" android:textSize="28sp" android:textColor="#F2F4F6" android:contentDescription="Atualizar notícias"/>
+ </LinearLayout>
+ <TextView android:id="@+id/widget_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Notícias • Portugal" android:textSize="11sp" android:textColor="#A4B4C2" android:paddingBottom="8dp"/>
+ <ListView android:id="@+id/widget_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:divider="#31414A" android:dividerHeight="1dp"/>
+ <TextView android:id="@+id/widget_empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:text="Sem notícias em cache. Toque em ↻ para atualizar." android:textColor="#A4B4C2" android:textSize="14sp"/>
+</LinearLayout>
