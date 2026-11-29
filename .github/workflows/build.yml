@@ -38,12 +38,49 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Prepare optional persistent test signing
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          KEYSTORE_B64: ${{ secrets.DUDU_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.DUDU_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DUDU_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DUDU_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" ]]; then
+            echo "Using ephemeral debug signing; not upgrade-compatible across CI runs." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dudu-signing.jks"
+          {
+            echo "DUDU_SIGNING_FILE=$RUNNER_TEMP/dudu-signing.jks"
+            echo "DUDU_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "DUDU_KEY_ALIAS=$KEY_ALIAS"
+            echo "DUDU_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
       - name: Compile and unit test
-        run: gradle :app:assembleDebug :app:testDebugUnitTest --stacktrace
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest --stacktrace
+      - name: APK size and signing fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BYTES=$(stat -c%s "$APK")
+          echo "APK bytes: $BYTES" >> "$GITHUB_STEP_SUMMARY"
+          test "$BYTES" -le 5242880
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee apk-signature.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Futebol-Dudu-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Futebol-Dudu-smoke-test
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
       - name: Android lint
         run: gradle :app:lintDebug --stacktrace
@@ -56,3 +93,53 @@ jobs:
             app/build/reports/
             app/build/test-results/
           if-no-files-found: ignore
+      - name: Clean signing material
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/dudu-signing.jks"
+  feed-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check configured RSS endpoints
+        run: python3 scripts/check_feeds.py | tee feed-diagnostics.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Live-feed-diagnostics
+          path: feed-diagnostics.json
+  emulator-smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Futebol-Dudu-debug
+          path: smoke-apks
+      - uses: actions/download-artifact@v4
+        with:
+          name: Futebol-Dudu-smoke-test
+          path: smoke-apks
+      - name: Enable KVM access
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 15 device smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: bash scripts/emulator_smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Emulator-smoke-and-performance
+          path: smoke-results/
+          if-no-files-found: warn

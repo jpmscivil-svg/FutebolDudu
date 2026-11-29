@@ -1,4 +1,4 @@
-# Futebol Dudu — 0.1.0
+# Futebol Dudu — 0.1.1
 
 Native Android MVP (Java, Android 8.0+). Portuguese UI, dark navy/lime editorial style. No advertising SDK, account or server. Internet access is needed to update the feeds.
 
@@ -10,11 +10,11 @@ Open this directory in Android Studio with JDK 17, Android SDK platform 35 and G
 gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. The included `.github/workflows/build.yml` builds, tests and uploads a debug APK artifact on GitHub Actions if the project is committed to a repository. The workflow is included, not yet run. Debug builds are for personal testing; a release needs signing and a separate distribution review.
+APK: `app/build/outputs/apk/debug/app-debug.apk`. The included `.github/workflows/build.yml` builds, tests and uploads a debug APK artifact on GitHub Actions if the project is committed to a repository. The workflow has run successfully on the v0.1.1 baseline; check the current commit's CI status before installation. Debug builds are for personal testing; a release needs signing and a separate distribution review.
 
 ## Widget
 
-Open the app, allow it to load the feeds, then tap **Widget** or long-press a blank Android home-screen page > Widgets > Futebol Dudu. Drag the widget handles to fill the available launcher grid. It is a real native scrollable collection widget, not a shortcut; tapping a headline opens the cached article preview. The widget follows the currently selected club filter; tapping the header opens the app. The refresh button requests a refresh when Android permits it. Automatic refresh requests are scheduled every 30 minutes; Android's battery/network restrictions can delay them. The launcher controls the exact available space (status/navigation bars, dock and margins cannot be removed by an ordinary widget).
+Open the app, allow it to load the feeds, then tap **Widget** or long-press a blank Android home-screen page > Widgets > Futebol Dudu. Drag the widget handles to fill the available launcher grid. It is a real native scrollable collection widget, not a shortcut; tapping a headline opens the cached article preview. The widget follows the currently selected club filter; tapping the header opens the app. The refresh button requests a refresh when Android permits it. Automatic refresh requests are scheduled every 30 minutes while a widget exists; Android's battery/network restrictions can delay them. The launcher controls the exact available space (status/navigation bars, dock and margins cannot be removed by an ordinary widget).
 
 ## Sources
 
@@ -25,15 +25,15 @@ Open the app, allow it to load the feeds, then tap **Widget** or long-press a bl
 - Dia de Jogo: https://diadejogo.pt/rss.xml
 - O Jogo: experimental Google News RSS site search. Its historical direct feed appears stale; fallback links may open Google News before the original site. No claim of a verified direct O Jogo feed.
 
-The first four URLs were checked against publicly indexed feed directories; Dia de Jogo publishes its feed on its own website. Live network requests from this build environment were unavailable. Feed failures are shown in the app and the last cached stories are kept. General sports feed filtering is heuristic and may include some non-football/international stories. Exact duplicate normalized headlines are removed, but semantic clustering and cross-source summaries are not implemented.
+The first four URLs were checked against publicly indexed feed directories; Dia de Jogo publishes its feed on its own website. CI records actual endpoint probes as Live-feed-diagnostics; a probe is not proof of on-device retrieval. Feed failures are shown in the app and the last cached stories are kept. General sports feed filtering is heuristic and may include some non-football/international stories. Exact duplicate normalized headlines are removed, but semantic clustering and cross-source summaries are not implemented.
 
 ## Reading and photos
 
-Publisher-provided feed headline, excerpt and one feed-provided image only (media tags, image enclosure or description image); no web page rendering, ad SDK or paywall bypass. Full articles open externally and may contain ads/paywalls. Photo extraction from the original webpage and AI summaries are not included in this first build. Feed images are cached in batches of up to 12 new photos per refresh; missing images fall back to text. Source attribution is shown, but individual photo credits are not guaranteed by feeds. Public distribution requires source-by-source terms and image-rights review. Saved articles retain their cached feed text; cached images can be removed by Android.
+Publisher-provided feed headline, excerpt and one feed-provided image only (media tags, image enclosure or description image); no web page rendering, ad SDK or paywall bypass. Full articles open externally and may contain ads/paywalls. Photo extraction from the original webpage and AI summaries are not included in this first build. Feed images and dedicated widget thumbnails are cached in batches of up to 12 new photos per refresh, with a 20 MiB on-disk photo budget; missing images fall back to text. Source attribution is shown, but individual photo credits are not guaranteed by feeds. Public distribution requires source-by-source terms and image-rights review. Saved articles retain their cached feed text; cached images can be removed by Android.
 
 ## Verification
 
-Completed here: Java syntax parsing (7 files including unit tests), well-formed XML (8 files), source and manifest consistency inspection. Not completed: actual Gradle compilation, unit-test execution, lint, emulator/device tests, live fetch tests, widget resizing/scroll/click verification, launcher compatibility. The container has Java but no Android SDK/Gradle and cannot reach Google download servers. No APK is included; the workflow is intended to produce one.
+The v0.1.1 baseline passed real Gradle compilation, JVM tests and Android lint. New commits must pass CI independently. The emulator smoke suite seeds fictional local fixtures and checks app and widget row rendering; it does not exercise a physical Samsung launcher, publisher rights or real-device battery usage. Performance measurements are recorded, not assumed.
 
 ## First device QA
 
@@ -43,3 +43,11 @@ Completed here: Java syntax parsing (7 files including unit tests), well-formed 
 4. Switch club filters; verify matching widget results. Disable a source and disable images; confirm both views reflect settings.
 5. Save a story, refresh, verify it remains under Guardados; remove it. Test sharing and external original links.
 6. Exercise feed failures, malformed feeds, stale timestamps, duplicate titles, large images and Android battery restrictions.
+
+## Persistent test signing
+
+Debug signing is ephemeral unless the repository owner supplies four GitHub Actions secrets: DUDU_KEYSTORE_B64 (base64 of a private test keystore), DUDU_STORE_PASSWORD, DUDU_KEY_ALIAS and DUDU_KEY_PASSWORD. Keep the keystore offline as a backup; never commit it. Use the same key for each personal test build. APKs signed with a different earlier debug key cannot be upgraded in place. The CI summary and signature output identify the resulting build. The keystore is removed after the job. Do not use a production signing key for this workflow.
+
+## Automated gates
+
+The pipeline builds both APKs, runs JVM unit tests and lint, gates the app APK at 5 MiB, records live RSS diagnostics, and runs an Android 15 emulator smoke suite. Startup timings, memory, frame statistics, and screenshot are artifacts; targets are not asserted on shared runners. A physical Samsung widget pin/resize/tap and battery test remains required.
