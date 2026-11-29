@@ -42,31 +42,81 @@ final class News {
  static boolean sourceEnabled(Context c,String s){return prefs(c).getBoolean("source:"+s,true);}
  static String filter(Context c){return prefs(c).getString("filter","Todos");}
  static boolean https(String s){try {URL u=new URL(s);return "https".equalsIgnoreCase(u.getProtocol()) && u.getHost()!=null && !u.getHost().isEmpty() && u.getUserInfo()==null;} catch(Exception e){return false;}}
- static byte[] get(String address,int max) throws IOException {
+ static final int MAX_FEED=4*1024*1024;
+ static final long PHOTO_CACHE_LIMIT=20L*1024*1024;
+ static final class Response {
+  final int status; final byte[] body; final String etag,modified,charset;
+  Response(int status,byte[] body,String etag,String modified,String charset){this.status=status;this.body=body;this.etag=etag;this.modified=modified;this.charset=charset;}
+ }
+ static boolean publicAddress(InetAddress a){
+  byte[] b=a.getAddress();
+  if(a.isAnyLocalAddress()||a.isLoopbackAddress()||a.isLinkLocalAddress()||a.isSiteLocalAddress()||a.isMulticastAddress())return false;
+  if(b.length==4){int x=b[0]&255,y=b[1]&255;return x!=0&&x!=127&&x<224&&!(x==100&&y>=64&&y<=127)&&!(x==169&&y==254)&&!(x==198&&(y==18||y==19));}
+  return (b[0]&0xfe)!=0xfc;
+ }
+ static void checkHost(URL url)throws IOException{
+  String host=url.getHost();if(host.endsWith(".local")||host.equalsIgnoreCase("localhost"))throw new IOException("Endereço local");
+  for(InetAddress a:InetAddress.getAllByName(host))if(!publicAddress(a))throw new IOException("Endereço não público");
+ }
+ static String charset(String type){
+  if(type==null)return null;java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)charset\\s*=\\s*[\"']?([a-z0-9._-]+)").matcher(type);if(!m.find())return null;String value=m.group(1);try{return java.nio.charset.Charset.isSupported(value)?value:null;}catch(Exception e){return null;}
+ }
+ static byte[] get(String address,int max)throws IOException{return request(address,max,"","",System.nanoTime()+TimeUnit.SECONDS.toNanos(15)).body;}
+ static Response request(String address,int max,String etag,String modified,long deadline)throws IOException {
   for(int redirects=0;redirects<5;redirects++){
-   if(!https(address))throw new IOException("HTTPS necessário");
-   HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
-   c.setInstanceFollowRedirects(false);c.setConnectTimeout(6500);c.setReadTimeout(6500);c.setRequestProperty("User-Agent","FutebolDudu/0.1 (personal RSS reader)");
-   try {int status=c.getResponseCode();if(status>=300&&status<400){String loc=c.getHeaderField("Location");if(loc==null)throw new IOException("Redirecionamento inválido");address=new URL(new URL(address),loc).toString();continue;}if(status!=200)throw new IOException("HTTP "+status);
-    try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>max)throw new IOException("Limite de dados");out.write(b,0,n);}return out.toByteArray();}
-   } finally {c.disconnect();}
+   if(Thread.currentThread().isInterrupted()||System.nanoTime()>=deadline)throw new InterruptedIOException("Prazo excedido");
+   if(!https(address))throw new IOException("HTTPS necessário");URL url=new URL(address);checkHost(url);
+   HttpURLConnection c=(HttpURLConnection)url.openConnection();
+   int timeout=(int)Math.max(1,Math.min(6500,TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())));
+   c.setInstanceFollowRedirects(false);c.setConnectTimeout(timeout);c.setReadTimeout(timeout);c.setRequestProperty("User-Agent","FutebolDudu/0.1 (personal RSS reader)");
+   if(redirects==0){if(!etag.isEmpty())c.setRequestProperty("If-None-Match",etag);if(!modified.isEmpty())c.setRequestProperty("If-Modified-Since",modified);}
+   try {
+    int status=c.getResponseCode();
+    if(status==304&&(!etag.isEmpty()||!modified.isEmpty()))return new Response(304,new byte[0],etag,modified,null);
+    if(status>=300&&status<400){String loc=c.getHeaderField("Location");if(loc==null)throw new IOException("Redirecionamento inválido");address=new URL(url,loc).toString();continue;}
+    if(status!=200)throw new IOException("HTTP "+status);
+    try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+     byte[] b=new byte[8192];int count;
+     while((count=in.read(b))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>=deadline)throw new InterruptedIOException("Prazo excedido");if(out.size()+count>max)throw new IOException("Limite de dados");out.write(b,0,count);}
+     return new Response(200,out.toByteArray(),header(c,"ETag"),header(c,"Last-Modified"),charset(c.getContentType()));
+    }
+   }finally{c.disconnect();}
   }throw new IOException("Demasiados redirecionamentos");
  }
+ static String header(HttpURLConnection c,String name){String value=c.getHeaderField(name);return value==null?"":value;}
  static String clean(String html){return Jsoup.parse(html==null?"":html).text().trim();}
  static String cap(String s,int max){return s.length()>max?s.substring(0,max).trim()+"…":s;}
  static String child(Element e,String... keys){for(String k:keys)for(Element x:e.children())if(x.tagName().equalsIgnoreCase(k)&&!x.text().isEmpty())return x.text();return "";}
  static String htmlChild(Element e,String... keys){for(String k:keys)for(Element x:e.children())if(x.tagName().equalsIgnoreCase(k)){String h=x.childrenSize()>0?x.html():x.text();if(!h.isEmpty())return h;}return "";}
  static String resolve(String base,String link){if(link==null||link.trim().isEmpty())return "";try {String u=new URL(new URL(base),link).toString();return https(u)?u:"";}catch(Exception ex){return "";}}
- static long parseDate(String s){if(s==null)return 0;s=s.trim();if(s.isEmpty())return 0;try{return java.time.Instant.parse(s).toEpochMilli();}catch(Exception ignored){}try{return java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli();}catch(Exception ignored){}for(Locale l:new Locale[]{Locale.US,new Locale("pt","PT")})for(String p:new String[]{"EEE, dd MMM yyyy HH:mm:ss Z","EEE, d MMM yyyy HH:mm:ss z","EEE, dd MMM yyyy HH:mm Z","EEE, d MMM yyyy HH:mm z","dd MMM yyyy HH:mm:ss Z","yyyy-MM-dd'T'HH:mm:ssXXX","yyyy-MM-dd'T'HH:mm:ss.SSSXXX","yyyy-MM-dd HH:mm:ss"}){SimpleDateFormat f=new SimpleDateFormat(p,l);f.setLenient(false);f.setTimeZone(TimeZone.getTimeZone("Europe/Lisbon"));ParsePosition pos=new ParsePosition(0);Date d=f.parse(s,pos);if(d!=null&&pos.getIndex()==s.length())return d.getTime();}return 0;}
+ static long parseDate(String s){if(s==null)return 0;s=s.trim();if(s.isEmpty())return 0;String[][] pt={{"dom","Sun"},{"seg","Mon"},{"ter","Tue"},{"qua","Wed"},{"qui","Thu"},{"sex","Fri"},{"sab","Sat"},{"sáb","Sat"},{"fev","Feb"},{"abr","Apr"},{"mai","May"},{"ago","Aug"},{"set","Sep"},{"out","Oct"},{"dez","Dec"}};for(String[] pair:pt)s=s.replaceAll("(?iu)\\b"+pair[0]+"\\b\\.? ",pair[1]+" ").replaceAll("(?iu)\\b"+pair[0]+"\\b\\.?,",pair[1]+",");try{return java.time.Instant.parse(s).toEpochMilli();}catch(Exception ignored){}try{return java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli();}catch(Exception ignored){}for(Locale l:new Locale[]{Locale.US,new Locale("pt","PT")})for(String p:new String[]{"EEE, dd MMM yyyy HH:mm:ss Z","EEE, d MMM yyyy HH:mm:ss z","EEE, dd MMM yyyy HH:mm Z","EEE, d MMM yyyy HH:mm z","dd MMM yyyy HH:mm:ss Z","yyyy-MM-dd'T'HH:mm:ssXXX","yyyy-MM-dd'T'HH:mm:ss.SSSXXX","yyyy-MM-dd HH:mm:ss"}){SimpleDateFormat f=new SimpleDateFormat(p,l);f.setLenient(false);f.setTimeZone(TimeZone.getTimeZone("Europe/Lisbon"));ParsePosition pos=new ParsePosition(0);Date d=f.parse(s,pos);if(d!=null&&pos.getIndex()==s.length())return d.getTime();}return 0;}
  static String norm(String s){return java.text.Normalizer.normalize(s.toLowerCase(Locale.ROOT),java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").replaceAll("[^a-z0-9]+"," ").trim();}
  static final Map<String,java.util.regex.Pattern> FILTERS=new HashMap<>();
  static {String[][] definitions={{"FC Porto","fc porto|porto|portistas?|dragoes"},{"Benfica","benfica|benfiquistas?|aguias"},{"Sporting","sporting|sportinguistas?|leoes"},{"Braga","braga|bracarenses"},{"Mercado","mercado|transferencias?|reforcos?|contratacao|emprestimo|renovacao"},{"Seleção","selecao|selecoes|selecionador|selecionadora"}};for(String[] d:definitions)FILTERS.put(d[0],java.util.regex.Pattern.compile("\\b("+d[1]+")\\b"));}
  static boolean match(Item a,String f){String t=a.filterText;java.util.regex.Pattern p=FILTERS.get(f);if(p==null)return true;if("Sporting".equals(f))t=t.replace("sporting de braga","").replace("sporting clube de braga","");if("FC Porto".equals(f))t=t.replace("camara do porto","").replace("cidade do porto","");if("Benfica".equals(f))t=t.replace("aguias de moscavide","");return p.matcher(t).find();}
- static String imageFrom(Element e,String base,String desc){for(Element x:e.getAllElements()){String tag=x.tagName().toLowerCase(Locale.ROOT);String u="";if(tag.equals("media:thumbnail")||tag.equals("media:content")||tag.equals("enclosure")){String type=x.attr("type");if(tag.equals("media:thumbnail")||type.startsWith("image/")||x.attr("medium").equals("image")||x.attr("url").matches("(?i).*\\.(jpg|jpeg|png|webp)(\\?.*)?$"))u=x.attr("url");}else if(tag.equals("img"))u=x.attr("src");if(!u.isEmpty()){u=resolve(base,u);if(!u.isEmpty())return u;}}
-  Element img=Jsoup.parse(desc).selectFirst("img[src]");return img==null?"":resolve(base,img.attr("src"));}
- static List<Item> parse(byte[] data,String source,String base) throws IOException {
-  Document doc=Jsoup.parse(new ByteArrayInputStream(data),null,base,Parser.xmlParser());List<Item> out=new ArrayList<>();
-  if(doc.select("rss, feed").isEmpty() && doc.getElementsByTag("rdf:RDF").isEmpty())throw new IOException("Resposta não é RSS/Atom");
+ static String imageUrl(String base,String raw){if(raw==null)return "";try{String u=new URL(new URL(base),raw).toString();if(u.regionMatches(true,0,"http://",0,7))u="https://"+u.substring(7);return https(u)?u:"";}catch(Exception e){return "";}}
+ static int imageWidth(Element e){try{return Integer.parseInt(e.attr("width"));}catch(Exception ex){return 0;}}
+ static String imageFrom(Element e,String base,String desc){
+  String best="";int bestScore=-1;
+  for(Element x:e.getAllElements()){
+   String tag=x.tagName().toLowerCase(Locale.ROOT),u="";
+   if(tag.equals("media:thumbnail")||tag.equals("media:content")||tag.equals("enclosure")){
+    String type=x.attr("type");if(tag.equals("media:thumbnail")||type.startsWith("image/")||x.attr("medium").equals("image")||x.attr("url").matches("(?i).*\\.(jpg|jpeg|png|webp)(\\?.*)?$"))u=x.attr("url");
+   }else if(tag.equals("img"))u=x.attr("src");
+   if(u.isEmpty())continue;u=imageUrl(base,u);if(u.isEmpty())continue;
+   int width=imageWidth(x),score=width>0?Math.min(width,1200):(tag.startsWith("media:")||tag.equals("enclosure")?300:50);
+   if(width>0&&width<80)score=1;
+   if(score>bestScore){best=u;bestScore=score;}
+  }
+  Element img=Jsoup.parse(desc).selectFirst("img[src]");if(img!=null&&(best.isEmpty()||bestScore<80)){String alternative=imageUrl(base,img.attr("src"));if(!alternative.isEmpty())return alternative;}return best;
+ }
+ static List<Item> parse(byte[] data,String source,String base)throws IOException{return parse(data,source,base,null);}
+ static List<Item> parse(byte[] data,String source,String base,String charset)throws IOException {
+  String prefix=new String(data,0,Math.min(data.length,256),StandardCharsets.US_ASCII);
+  boolean bom=data.length>=2&&((data[0]==(byte)0xfe&&data[1]==(byte)0xff)||(data[0]==(byte)0xff&&data[1]==(byte)0xfe)||(data.length>=3&&data[0]==(byte)0xef&&data[1]==(byte)0xbb&&data[2]==(byte)0xbf));
+  String encoding=bom||prefix.matches("(?is).*<\\?xml[^?]*encoding\\s*=.*")?null:charset;
+  Document doc=Jsoup.parse(new ByteArrayInputStream(data),encoding,base,Parser.xmlParser());List<Item> out=new ArrayList<>();
+  if(doc.select("rss, feed").isEmpty()&&doc.getAllElements().stream().noneMatch(x->x.tagName().equalsIgnoreCase("rdf:RDF")))throw new IOException("Resposta não é RSS/Atom");
   for(Element e:doc.select("item, entry")){
    String title=cap(clean(child(e,"title")),350),url=child(e,"link");if(url.isEmpty())for(Element link:e.children())if(link.tagName().equals("link")&&(link.attr("rel").isEmpty()||link.attr("rel").equals("alternate"))){url=link.attr("href");break;}
    url=resolve(base,url);if(title.isEmpty()||url.isEmpty())continue;
@@ -85,21 +135,68 @@ final class News {
  static Item find(Context c,String url){for(Item a:load(c))if(a.url.equals(url))return a;for(Item a:saved(c))if(a.url.equals(url))return a;return null;}
  static List<Item> visible(Context c,String filter){load(c);return visibleCached(c,filter);}
  static List<Item> visibleCached(Context c,String filter){List<Item> list=cached();list.removeIf(i->!sourceEnabled(c,i.source)||!match(i,filter));return list;}
- static File photo(Context c,Item a){return new File(c.getCacheDir(),"photo_"+UUID.nameUUIDFromBytes(a.url.getBytes(StandardCharsets.UTF_8))+".jpg");}
+ static String photoId(Item a){return UUID.nameUUIDFromBytes((a.url+"\n"+a.image).getBytes(StandardCharsets.UTF_8)).toString();}
+ static File photo(Context c,Item a){return new File(c.getCacheDir(),"photo_"+photoId(a)+".jpg");}
+ static File thumb(Context c,Item a){return new File(c.getCacheDir(),"thumb_"+photoId(a)+".jpg");}
+ static Bitmap widgetBitmap(Context c,Item a){if(!images(c))return null;BitmapFactory.Options o=new BitmapFactory.Options();o.inPreferredConfig=Bitmap.Config.RGB_565;return BitmapFactory.decodeFile(thumb(c,a).getPath(),o);}
  static Bitmap bitmap(Context c,Item a){return images(c)?BitmapFactory.decodeFile(photo(c,a).getPath()):null;}
- static Bitmap listBitmap(Context c,Item a){String key=a.url;Bitmap b=BitmapStore.IMAGES.get(key);if(b!=null)return b;File file=photo(c,a);BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),o);if(o.outWidth<=0||o.outHeight<=0)return null;int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>640)sample*=2;o.inSampleSize=sample;o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.RGB_565;b=BitmapFactory.decodeFile(file.getPath(),o);if(b!=null)BitmapStore.IMAGES.put(key,b);return b;}
- static void bindPhoto(Context c,android.widget.ImageView v,Item a){v.setTag(a.url);v.setImageDrawable(null);v.setVisibility(android.view.View.GONE);if(!images(c)||a.image.isEmpty())return;Bitmap cached=BitmapStore.IMAGES.get(a.url);if(cached!=null){v.setImageBitmap(cached);v.setVisibility(android.view.View.VISIBLE);return;}Context app=c.getApplicationContext();DECODE.execute(()->{Bitmap b=listBitmap(app,a);if(b!=null)v.post(()->{if(a.url.equals(v.getTag())&&images(app)){v.setImageBitmap(b);v.setVisibility(android.view.View.VISIBLE);}});});}
- static void fetchPhoto(Context c,Item a){if(!images(c)||photo(c,a).isFile()||a.image.isEmpty())return;try{byte[] data=get(a.image,3*1024*1024);BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,o);if(o.outWidth<80||o.outHeight<60||o.outWidth>20000||o.outHeight>20000)return;int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>800)sample*=2;o.inSampleSize=sample;o.inJustDecodeBounds=false;Bitmap b=BitmapFactory.decodeByteArray(data,0,data.length,o);if(b==null)return;AtomicFile f=new AtomicFile(photo(c,a));FileOutputStream out=f.startWrite();try{if(!b.compress(Bitmap.CompressFormat.JPEG,85,out))throw new IOException();f.finishWrite(out);}catch(Exception ex){f.failWrite(out);}finally{b.recycle();}}catch(Exception ignored){}}
+ static Bitmap listBitmap(Context c,Item a){String key=photoId(a);Bitmap b=BitmapStore.IMAGES.get(key);if(b!=null)return b;File file=photo(c,a);BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),o);if(o.outWidth<=0||o.outHeight<=0)return null;int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>640)sample*=2;o.inSampleSize=sample;o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.RGB_565;b=BitmapFactory.decodeFile(file.getPath(),o);if(b!=null)BitmapStore.IMAGES.put(key,b);return b;}
+ static void bindPhoto(Context c,android.widget.ImageView v,Item a){String key=photoId(a);v.setTag(key);v.setImageDrawable(null);v.setVisibility(android.view.View.GONE);if(!images(c)||a.image.isEmpty())return;Bitmap cached=BitmapStore.IMAGES.get(key);if(cached!=null){v.setImageBitmap(cached);v.setVisibility(android.view.View.VISIBLE);return;}Context app=c.getApplicationContext();DECODE.execute(()->{Bitmap b=listBitmap(app,a);if(b!=null)v.post(()->{if(key.equals(v.getTag())&&images(app)){v.setImageBitmap(b);v.setVisibility(android.view.View.VISIBLE);}});});}
+ static boolean writeJpeg(File dest,Bitmap bitmap,int quality)throws IOException{
+  File tmp=new File(dest.getPath()+".tmp");try{try(FileOutputStream out=new FileOutputStream(tmp)){if(!bitmap.compress(Bitmap.CompressFormat.JPEG,quality,out))throw new IOException("JPEG");out.getFD().sync();}return tmp.renameTo(dest);}finally{if(tmp.exists())tmp.delete();}
+ }
+ static boolean createThumb(Context c,Item a,Bitmap b)throws IOException{
+  int width=Math.min(256,Math.max(120,Math.round(76*c.getResources().getDisplayMetrics().density)));
+  int height=Math.max(1,Math.round(width*66f/76f));float ratio=width/(float)height;int sw=b.getWidth(),sh=b.getHeight();
+  int cw=Math.min(sw,Math.round(sh*ratio)),ch=Math.min(sh,Math.round(sw/ratio));cw=Math.max(1,cw);ch=Math.max(1,ch);
+  Bitmap target=Bitmap.createBitmap(width,height,Bitmap.Config.RGB_565);try{Canvas canvas=new Canvas(target);canvas.drawBitmap(b,new Rect((sw-cw)/2,(sh-ch)/2,(sw-cw)/2+cw,(sh-ch)/2+ch),new Rect(0,0,width,height),new Paint(Paint.FILTER_BITMAP_FLAG));return writeJpeg(thumb(c,a),target,80);}finally{target.recycle();}
+ }
+ static boolean fetchPhoto(Context c,Item a,long deadline){
+  if(!images(c)||a.image.isEmpty())return false;File full=photo(c,a),small=thumb(c,a);Bitmap b=null;
+  try{
+   if(full.isFile()){if(small.isFile())return false;b=BitmapFactory.decodeFile(full.getPath());if(b==null){full.delete();small.delete();}}
+   if(b==null){byte[] data=request(a.image,3*1024*1024,"","",Math.min(deadline,System.nanoTime()+TimeUnit.SECONDS.toNanos(15))).body;BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,o);if(o.outWidth<80||o.outHeight<60||o.outWidth>16000||o.outHeight>16000)return false;int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>800)sample*=2;o.inSampleSize=sample;o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.RGB_565;b=BitmapFactory.decodeByteArray(data,0,data.length,o);if(b==null||!writeJpeg(full,b,85))return false;}
+   createThumb(c,a,b);return true;
+  }catch(Exception ignored){return false;}finally{if(b!=null)b.recycle();}
+ }
+ static void prunePhotos(Context c,List<Item> articles){
+  File[] files=c.getCacheDir().listFiles((dir,name)->name.startsWith("photo_")||name.startsWith("thumb_"));if(files==null)return;
+  Set<File> keep=new HashSet<>();for(Item a:articles){keep.add(photo(c,a));keep.add(thumb(c,a));}for(Item a:saved(c)){keep.add(photo(c,a));keep.add(thumb(c,a));}
+  List<File> retained=new ArrayList<>();long bytes=0;for(File file:files){if(!keep.contains(file)){file.delete();continue;}bytes+=file.length();retained.add(file);}
+  retained.sort(Comparator.comparingLong(File::lastModified));for(File file:retained){if(bytes<=PHOTO_CACHE_LIMIT)break;long len=file.length();if(file.delete())bytes-=len;}
+ }
  static String status(Context c){return prefs(c).getString("status","Ainda não atualizado");}
  static String when(long d){if(d==0)return "";return new SimpleDateFormat("dd MMM · HH:mm",new Locale("pt","PT")).format(new Date(d));}
  static void refresh(Context c){
-  Map<String,Item> merged=new LinkedHashMap<>();for(Item a:load(c))if(a.date>System.currentTimeMillis()-7L*86400000)merged.put(a.url,a);
-  int enabled=0,ok=0;StringBuilder failures=new StringBuilder();
-  for(String[] src:SOURCES){if(Thread.currentThread().isInterrupted())return;if(!sourceEnabled(c,src[0]))continue;enabled++;try{List<Item> fresh=parse(get(src[1],4*1024*1024),src[0],src[1]);if(fresh.isEmpty())throw new IOException("Sem artigos recentes");for(Item a:fresh){Item prev=merged.get(a.url);if(a.date==0)a.date=prev!=null&&prev.date>0?prev.date:System.currentTimeMillis();merged.put(a.url,a);}ok++;}catch(Exception ex){if(failures.length()>0)failures.append(", ");failures.append(src[0]);}}
+  long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
+  long now=System.currentTimeMillis();Map<String,Item> merged=new LinkedHashMap<>();for(Item a:load(c))if(a.date>now-7L*86400000)merged.put(a.url,a);
+  int enabled=0,ok=0;StringBuilder failures=new StringBuilder();SharedPreferences settings=prefs(c);Map<String,Response> validators=new HashMap<>();
+  for(String[] src:SOURCES){
+   if(Thread.currentThread().isInterrupted())return;if(!sourceEnabled(c,src[0]))continue;enabled++;
+   try{
+    if(System.nanoTime()>=deadline)throw new IOException("Prazo excedido");
+    boolean retained=merged.values().stream().anyMatch(a->a.source.equals(src[0]));
+    String etag=retained?settings.getString("etag:"+src[0],""):"",modified=retained?settings.getString("modified:"+src[0],""):"";
+    Response response=request(src[1],MAX_FEED,etag,modified,Math.min(deadline,System.nanoTime()+TimeUnit.SECONDS.toNanos(15)));
+    if(response.status!=304){
+     List<Item> fresh=parse(response.body,src[0],src[1],response.charset);if(fresh.isEmpty())throw new IOException("Sem artigos recentes");
+     for(Item a:fresh){Item prev=merged.get(a.url);if(a.date==0)a.date=prev!=null&&prev.date>0?prev.date:now;merged.put(a.url,a);}
+     validators.put(src[0],response);
+    }
+    ok++;
+   }catch(Exception ex){if(failures.length()>0)failures.append(", ");failures.append(src[0]);}
+  }
+  if(Thread.currentThread().isInterrupted())return;
   List<Item> all=new ArrayList<>(merged.values());all.sort((a,b)->Long.compare(b.date,a.date));Set<String> titles=new HashSet<>();all.removeIf(a->!titles.add(norm(a.title)));if(all.size()>LIMIT)all=new ArrayList<>(all.subList(0,LIMIT));
-  try{save(c,all);SharedPreferences.Editor edit=prefs(c).edit();long previous=prefs(c).getLong("lastSuccess",0);if(ok>0)edit.putLong("lastSuccess",System.currentTimeMillis());edit.putString("status",(ok==0?(previous>0?"Sem atualização — notícias de "+when(previous):"Sem atualização"):"Atualizado "+when(System.currentTimeMillis()))+" · "+ok+"/"+enabled+" fontes").putString("failures",failures.toString()).apply();}catch(Exception ex){prefs(c).edit().putString("status","Erro ao guardar notícias").apply();}
+  try{
+   if(ok>0||!hasSnapshot()||all.size()!=cached().size())save(c,all);
+   SharedPreferences.Editor edit=settings.edit();for(Map.Entry<String,Response> e:validators.entrySet())edit.putString("etag:"+e.getKey(),e.getValue().etag).putString("modified:"+e.getKey(),e.getValue().modified);
+   long previous=settings.getLong("lastSuccess",0);if(ok>0)edit.putLong("lastSuccess",System.currentTimeMillis());
+   edit.putString("status",(ok==0?(previous>0?"Sem atualização — notícias de "+when(previous):"Sem atualização"):"Atualizado "+when(System.currentTimeMillis()))+" · "+ok+"/"+enabled+" fontes").putString("failures",failures.toString()).apply();
+  }catch(Exception ex){settings.edit().putString("status","Erro ao guardar notícias").apply();all=cached();}
   NewsWidget.updateAll(c);notifyReaders();
-  boolean photosChanged=false;if(images(c)){int n=0;List<Item> candidates=new ArrayList<>(all);String filter=filter(c);candidates.sort((a,b)->Boolean.compare(match(b,filter),match(a,filter)));for(Item a:candidates){if(Thread.currentThread().isInterrupted())break;if(!sourceEnabled(c,a.source)||a.image.isEmpty())continue;if(photo(c,a).isFile())continue;if(n++>=12)break;fetchPhoto(c,a);if(photo(c,a).isFile())photosChanged=true;}}
-  File[] files=c.getCacheDir().listFiles((dir,name)->name.startsWith("photo_")&&name.endsWith(".jpg"));if(files!=null){Set<File> keep=new HashSet<>();for(Item a:all)keep.add(photo(c,a));for(Item a:saved(c))keep.add(photo(c,a));for(File f:files)if(!keep.contains(f))f.delete();}if(photosChanged){NewsWidget.updateAll(c);notifyReaders();}
+  boolean photosChanged=false;long photoDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
+  if(images(c)){int count=0;List<Item> candidates=new ArrayList<>(all);String selected=filter(c);candidates.sort((a,b)->Boolean.compare(match(b,selected),match(a,selected)));for(Item a:candidates){if(Thread.currentThread().isInterrupted()||System.nanoTime()>=photoDeadline)break;if(!sourceEnabled(c,a.source)||a.image.isEmpty()||(photo(c,a).isFile()&&thumb(c,a).isFile()))continue;if(count++>=12)break;photosChanged|=fetchPhoto(c,a,photoDeadline);}}
+  prunePhotos(c,all);if(photosChanged){NewsWidget.updateAll(c);notifyReaders();}
  }
 }
