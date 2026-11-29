@@ -1,6 +1,6 @@
-# Futebol Dudu — 0.1.1
+# Futebol Dudu — 0.1.2
 
-Native Android MVP (Java, Android 8.0+). Portuguese UI, dark navy/lime editorial style. No advertising SDK, account or server. Internet access is needed to update the feeds.
+Native Android MVP (Java, Android 8.0+). Portuguese UI, black/red editorial style. No advertising SDK, account or server. Internet access is needed to update the feeds.
 
 ## Build
 
@@ -29,7 +29,7 @@ The first four URLs were checked against publicly indexed feed directories; Dia 
 
 ## Reading and photos
 
-Publisher-provided feed headline, excerpt and one feed-provided image only (media tags, image enclosure or description image); no web page rendering, ad SDK or paywall bypass. Full articles open externally and may contain ads/paywalls. Photo extraction from the original webpage and AI summaries are not included in this first build. Feed images and dedicated widget thumbnails are cached in batches of up to 12 new photos per refresh, with a 20 MiB on-disk photo budget; missing images fall back to text. Source attribution is shown, but individual photo credits are not guaranteed by feeds. Public distribution requires source-by-source terms and image-rights review. Saved articles retain their cached feed text; cached images can be removed by Android.
+Publisher-provided feed headline, excerpt and one feed-provided image only (media tags, image enclosure or description image); no web page rendering, ad SDK or paywall bypass. Full articles open externally and may contain ads/paywalls. The reader requests only the opened article from supported public publishers, extracts visible article paragraphs and falls back to the feed excerpt on restricted or unsupported pages. No scripts, authentication or paywall bypass. Feed images and dedicated widget thumbnails are cached in batches of up to 12 new photos per refresh, with a 20 MiB on-disk photo budget; missing images fall back to text. Source attribution is shown, but individual photo credits are not guaranteed by feeds. Public distribution requires source-by-source terms and image-rights review. Saved articles retain their cached feed text; cached images can be removed by Android.
 
 ## Verification
 
@@ -51,3 +51,6 @@ Debug signing is ephemeral unless the repository owner supplies four GitHub Acti
 ## Automated gates
 
 The pipeline builds both APKs, runs JVM unit tests and lint, gates the app APK at 5 MiB, records live RSS diagnostics, and runs an Android 15 emulator smoke suite. Startup timings, memory, frame statistics, and screenshot are artifacts; targets are not asserted on shared runners. A physical Samsung widget pin/resize/tap and battery test remains required.
+
+## Regional editions
+Portugal, UK and International are outlet-based sections. UK includes BBC Sport, Sky Sports and The Guardian; International includes ESPN FC, Football Italia and a Portuguese players abroad Google News query. Only the selected region refreshes; each retains up to 180 headlines. Sources and extraction need live validation. The widget follows the selected region. English/Italian articles retain their original language.

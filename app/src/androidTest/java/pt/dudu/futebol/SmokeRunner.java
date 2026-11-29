@@ -32,7 +32,7 @@ public final class SmokeRunner extends Instrumentation {
                         System.currentTimeMillis() - i * 60000L));
             }
             News.save(context, fixture);
-            News.prefs(context).edit().putLong("lastSuccess", System.currentTimeMillis())
+            News.prefs(context).edit().putLong("lastSuccess:Portugal", System.currentTimeMillis()).putString("region", "Portugal")
                     .putString("filter", "Todos").putBoolean("images", false).commit();
             Intent intent = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             MainActivity activity = (MainActivity) startActivitySync(intent);
