@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 final class ArticleCache {
     static final long LIMIT = 5L * 1024 * 1024;
     static final long MAX_AGE = TimeUnit.DAYS.toMillis(7);
-    private static File dir(Context c) { return new File(c.getCacheDir(), "article-text-v1"); }
+    private static File dir(Context c) { return new File(c.getCacheDir(), "article-text-v2"); }
     private static File file(Context c,String url) {
         return new File(dir(c), UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8))+".txt");
     }

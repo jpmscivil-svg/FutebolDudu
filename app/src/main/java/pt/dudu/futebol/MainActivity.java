@@ -31,12 +31,13 @@ public class MainActivity extends Activity {
   if(list==null||adapter==null)return;
   String viewKey=News.region(this)+"|"+News.filter(this)+"|"+saved+"|"+query;boolean sameView=viewKey.equals(renderedView);renderedView=viewKey;int first=list.getFirstVisiblePosition();View top=list.getChildAt(0);int offset=top==null?0:top.getTop();String anchor=first>=0&&first<items.size()?items.get(first).url:null;
   List<News.Item> next=saved?News.savedCached():News.visibleCached(this,News.filter(this));String q=News.norm(query);next.removeIf(a->!q.isEmpty()&&!a.searchText.contains(q));items=next;
-  count.setText((saved?"GUARDADOS":"ÚLTIMAS NOTÍCIAS")+"  /  "+items.size());if(items.isEmpty())count.setText(saved?"Ainda não tem notícias guardadas.":!News.hasSnapshot()||RefreshJob.scheduler(this).getPendingJob(RefreshJob.NOW)!=null?"A carregar notícias…":"Sem notícias. Toque em ↻ para atualizar.");
+  count.setText((saved?"GUARDADOS":"ÚLTIMAS NOTÍCIAS")+"  /  "+items.size());if(items.isEmpty())count.setText(saved?(News.bookmarksDamaged?"Guardados danificados — ficheiro preservado":"Ainda não tem notícias guardadas."):!News.hasSnapshot()||RefreshJob.scheduler(this).getPendingJob(RefreshJob.NOW)!=null?"A carregar notícias…":"Sem notícias. Toque em ↻ para atualizar.");
   adapter.notifyDataSetChanged();if(!sameView){list.setSelection(0);return;}if(anchor!=null){for(int i=0;i<items.size();i++)if(anchor.equals(items.get(i).url)){list.setSelectionFromTop(i,offset);break;}}
  }
  final class NewsAdapter extends BaseAdapter {
   public int getCount(){return items.size();} public Object getItem(int p){return items.get(p);}public long getItemId(int p){return items.get(p).url.hashCode();}
-  public View getView(int p,View old,ViewGroup parent){Holder h;if(old==null){h=new Holder();old=h.outer;old.setTag(h);}else h=(Holder)old.getTag();News.Item a=items.get(p);h.meta.setText(a.source+"  •  "+News.when(a.date));h.title.setText(a.title);h.title.setTextSize(p==0?22:18);h.desc.setText(a.summary);h.desc.setVisibility(a.summary.isEmpty()?View.GONE:View.VISIBLE);h.photo.getLayoutParams().height=dp(p==0?190:130);News.bindPhoto(MainActivity.this,h.photo,a);return old;}
+  public int getViewTypeCount(){return 2;}public int getItemViewType(int p){return p==0?0:1;}
+  public View getView(int p,View old,ViewGroup parent){Holder h;if(old==null){h=new Holder();h.title.setTextSize(p==0?22:18);h.photo.getLayoutParams().height=dp(p==0?190:130);old=h.outer;old.setTag(h);}else h=(Holder)old.getTag();News.Item a=items.get(p);h.meta.setText(a.source+"  •  "+News.when(a.date));h.title.setText(a.title);h.desc.setText(a.summary);h.desc.setVisibility(a.summary.isEmpty()?View.GONE:View.VISIBLE);News.bindPhoto(MainActivity.this,h.photo,a);return old;}
  }
  final class Holder {
   final LinearLayout outer=new LinearLayout(MainActivity.this);
