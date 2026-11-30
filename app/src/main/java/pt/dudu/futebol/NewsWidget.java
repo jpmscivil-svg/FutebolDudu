@@ -7,5 +7,5 @@ public class NewsWidget extends AppWidgetProvider {
  @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)update(c,m,id);RefreshJob.schedule(c);if(!News.cache(c).exists()||System.currentTimeMillis()-News.lastSuccess(c)>15*60000L)RefreshJob.now(c);}
  @Override public void onEnabled(Context c){RefreshJob.schedule(c);}
  @Override public void onDisabled(Context c){RefreshJob.cancelPeriodic(c);}
- @Override public void onReceive(Context c,Intent i){super.onReceive(c,i);if(REFRESH.equals(i.getAction()))RefreshJob.now(c);}
+ @Override public void onReceive(Context c,Intent i){super.onReceive(c,i);if(REFRESH.equals(i.getAction())){AppWidgetManager manager=AppWidgetManager.getInstance(c);RemoteViews status=new RemoteViews(c.getPackageName(),R.layout.widget);status.setTextViewText(R.id.widget_status,"A atualizar…");for(int id:manager.getAppWidgetIds(new ComponentName(c,NewsWidget.class)))manager.partiallyUpdateAppWidget(id,status);RefreshJob.now(c);}}
 }

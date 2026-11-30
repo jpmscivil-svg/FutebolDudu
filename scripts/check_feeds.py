@@ -10,8 +10,8 @@ import xml.etree.ElementTree as ET
 
 SOURCE = pathlib.Path("app/src/main/java/pt/dudu/futebol/News.java").read_text()
 feeds = re.findall(r'\{"([^"]+)",\s*"(https://[^"]+)"\}', SOURCE)
-if len(feeds) != 12:
-    raise RuntimeError("Expected twelve configured news sources")
+if len(feeds) != 13:
+    raise RuntimeError("Expected thirteen configured news sources")
 
 def probe(source):
     name, url = source

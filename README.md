@@ -1,4 +1,4 @@
-# Futebol Dudu — 0.1.2
+# Futebol Dudu — 0.1.3
 
 Native Android MVP (Java, Android 8.0+). Portuguese UI, black/red editorial style. No advertising SDK, account or server. Internet access is needed to update the feeds.
 
@@ -54,3 +54,6 @@ The pipeline builds both APKs, runs JVM unit tests and lint, gates the app APK a
 
 ## Regional editions
 Portugal, UK and International are outlet-based sections. UK includes BBC Sport, Sky Sports and The Guardian; International includes ESPN FC, Football Italia and a Portuguese players abroad Google News query. Only the selected region refreshes; each retains up to 180 headlines. Sources and extraction need live validation. The widget follows the selected region. English/Italian articles retain their original language.
+
+## v0.1.3 follow-up
+Public-text extraction is opt-in; recognized subscription markers cause a fallback, not extraction. Extraction completeness and publisher-specific layouts remain unverified. ESPN removed; RTP Desporto and Le Monde Football are candidate feeds subject to CI probes. Google News sources default off on fresh installs. Backoff and body hashing avoid repeated failure requests and unchanged-body parsing. DNS rebinding remains a residual risk; this is a personal test build, not approved for public distribution. Persistent signing requires private repository secrets.
