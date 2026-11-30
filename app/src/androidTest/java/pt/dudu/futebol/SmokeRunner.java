@@ -12,6 +12,26 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class SmokeRunner extends Instrumentation {
+    private String measureScroll(MainActivity activity,android.widget.ListView list,String name)throws Exception{
+        android.os.HandlerThread metricsThread=new android.os.HandlerThread("frame-metrics");metricsThread.start();
+        java.util.List<Long> totals=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.List<Long> draws=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.List<Long> layouts=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        java.util.concurrent.atomic.AtomicInteger dropped=new java.util.concurrent.atomic.AtomicInteger();
+        android.view.Window.OnFrameMetricsAvailableListener listener=(window,metric,lost)->{
+            long total=metric.getMetric(android.view.FrameMetrics.TOTAL_DURATION);if(total>0){totals.add(total);draws.add(metric.getMetric(android.view.FrameMetrics.DRAW_DURATION));layouts.add(metric.getMetric(android.view.FrameMetrics.LAYOUT_MEASURE_DURATION));}dropped.addAndGet(lost);
+        };
+        try{
+            runOnMainSync(()->{list.setSelection(0);activity.getWindow().addOnFrameMetricsAvailableListener(listener,new android.os.Handler(metricsThread.getLooper()));});
+            Thread.sleep(300);
+            for(int i=0;i<6;i++){runOnMainSync(()->list.smoothScrollBy(1200,350));Thread.sleep(450);}
+            waitForIdleSync();Thread.sleep(200);
+        }finally{runOnMainSync(()->activity.getWindow().removeOnFrameMetricsAvailableListener(listener));metricsThread.quitSafely();metricsThread.join(2000);}
+        java.util.List<Long> sorted=new java.util.ArrayList<>(totals);java.util.Collections.sort(sorted);
+        long slow=sorted.stream().filter(v->v>16666667L).count();double p90=sorted.isEmpty()?0:sorted.get(Math.min(sorted.size()-1,(int)Math.ceil(sorted.size()*0.9)-1))/1000000.0;
+        double percent=sorted.isEmpty()?0:100.0*slow/sorted.size();
+        return String.format(java.util.Locale.ROOT,"%s frames=%d dropped=%d over16.67ms=%.1f%% p90=%.1fms avgDraw=%.2fms avgLayout=%.2fms",name,sorted.size(),dropped.get(),percent,p90,draws.stream().mapToLong(Long::longValue).average().orElse(0)/1000000.0,layouts.stream().mapToLong(Long::longValue).average().orElse(0)/1000000.0);
+    }
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         start();
@@ -47,6 +67,7 @@ public final class SmokeRunner extends Instrumentation {
             require(News.toggleBookmark(context,fixture.get(0)),"bookmark remove");
             News.bookmarks=null;
             require(News.saved(context).isEmpty(),"bookmark reload after remove");
+            require(News.importBookmarks(context,News.serializeBookmarks(java.util.Collections.singletonList(fixture.get(0)))),"import bookmark");require(News.importBookmarks(context,News.exportBookmarks(context)),"reimport bookmarks");require(News.saved(context).size()==1,"import deduplicates");require(News.toggleBookmark(context,fixture.get(0)),"clean imported bookmark");
             java.io.File bookmarks=new java.io.File(context.getFilesDir(),"bookmarks.json");
             byte[] broken="{broken".getBytes(java.nio.charset.StandardCharsets.UTF_8);
             try(java.io.FileOutputStream out=new java.io.FileOutputStream(bookmarks)){out.write(broken);}
@@ -89,9 +110,10 @@ public final class SmokeRunner extends Instrumentation {
                 activity.list.setSelection(0);
             });
             rows.onDestroy();
-            for(int i=0;i<6;i++){runOnMainSync(()->activity.list.smoothScrollBy(1500,350));Thread.sleep(450);}
-            waitForIdleSync();runOnMainSync(activity::finish);
-            result.putString("stream", "\nDUDU_SMOKE_PASS\n");
+            String appMetrics=measureScroll(activity,activity.list,"APP");
+            final android.widget.ListView[] control=new android.widget.ListView[1];runOnMainSync(()->{control[0]=new android.widget.ListView(activity);java.util.List<String> labels=new ArrayList<>();for(int i=0;i<80;i++)labels.add("Control fixture "+i);control[0].setAdapter(new android.widget.ArrayAdapter<String>(activity,android.R.layout.simple_list_item_1,labels){@Override public View getView(int position,View convertView,android.view.ViewGroup parent){View row=super.getView(position,convertView,parent);row.setMinimumHeight(activity.dp(130));return row;}});activity.setContentView(control[0]);});waitForIdleSync();String controlMetrics=measureScroll(activity,control[0],"CONTROL");
+            runOnMainSync(activity::finish);
+            result.putString("stream", "\n"+appMetrics+"\n"+controlMetrics+"\nDUDU_SMOKE_PASS\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             result.putString("stream", "\nDUDU_SMOKE_FAIL\n" + android.util.Log.getStackTraceString(failure));

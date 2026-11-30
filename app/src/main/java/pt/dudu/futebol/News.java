@@ -147,7 +147,11 @@ final class News {
  static List<Item> savedCached(){List<Item> data=bookmarks;return data==null?new ArrayList<>():new ArrayList<>(data);}
  static List<Item> parseBookmarks(String json)throws JSONException{List<Item> out=new ArrayList<>();JSONArray a=new JSONArray(json);if(a.length()>500)throw new JSONException("Too many bookmarks");for(int i=0;i<a.length();i++){JSONObject row=a.getJSONObject(i);Item item=Item.from(row);if(item.title.isEmpty()||!https(item.url))throw new JSONException("Invalid bookmark");out.add(item);}return out;}
  static synchronized List<Item> saved(Context c){if(bookmarks!=null)return new ArrayList<>(bookmarks);try{File file=new File(c.getFilesDir(),"bookmarks.json");String json=file.exists()||new File(file.getPath()+".bak").exists()?new String(new AtomicFile(file).readFully(),StandardCharsets.UTF_8):prefs(c).getString("bookmarks_json","[]");List<Item> out=parseBookmarks(json);bookmarksDamaged=false;bookmarks=Collections.unmodifiableList(out);return new ArrayList<>(out);}catch(Exception ex){bookmarksDamaged=true;return Collections.emptyList();}}
- static synchronized boolean toggleBookmark(Context c,Item item){List<Item> list=saved(c);if(bookmarksDamaged)return false;boolean removed=list.removeIf(a->a.url.equals(item.url));if(!removed){if(list.size()>=500)return false;list.add(0,item);}AtomicFile file=new AtomicFile(new File(c.getFilesDir(),"bookmarks.json"));FileOutputStream stream=null;try{JSONArray array=new JSONArray();for(Item i:list)array.put(i.json());stream=file.startWrite();stream.write(array.toString().getBytes(StandardCharsets.UTF_8));file.finishWrite(stream);bookmarks=Collections.unmodifiableList(new ArrayList<>(list));prefs(c).edit().remove("bookmarks_json").apply();return true;}catch(Exception ex){if(stream!=null)file.failWrite(stream);return false;}}
+ static synchronized boolean toggleBookmark(Context c,Item item){List<Item> list=saved(c);if(bookmarksDamaged)return false;boolean removed=list.removeIf(a->a.url.equals(item.url));if(!removed){if(list.size()>=500)return false;list.add(0,item);}return writeBookmarks(c,list);}
+ static String serializeBookmarks(List<Item> list)throws JSONException{JSONArray array=new JSONArray();for(Item i:list)array.put(i.json());return array.toString();}
+ static synchronized String exportBookmarks(Context c)throws Exception{List<Item> list=saved(c);if(bookmarksDamaged)throw new IOException("Guardados danificados");return serializeBookmarks(list);}
+ static synchronized boolean importBookmarks(Context c,String json)throws JSONException{List<Item> imported=parseBookmarks(json);List<Item> existing=saved(c);if(bookmarksDamaged)return false;LinkedHashMap<String,Item> combined=new LinkedHashMap<>();for(Item i:existing)combined.put(i.url,i);for(Item i:imported)combined.putIfAbsent(i.url,i);if(combined.size()>500)return false;return writeBookmarks(c,new ArrayList<>(combined.values()));}
+ static synchronized boolean writeBookmarks(Context c,List<Item> list){AtomicFile file=new AtomicFile(new File(c.getFilesDir(),"bookmarks.json"));FileOutputStream stream=null;try{stream=file.startWrite();stream.write(serializeBookmarks(list).getBytes(StandardCharsets.UTF_8));file.finishWrite(stream);bookmarks=Collections.unmodifiableList(new ArrayList<>(list));prefs(c).edit().remove("bookmarks_json").apply();return true;}catch(Exception ex){if(stream!=null)file.failWrite(stream);return false;}}
  static Item find(Context c,String url){for(Item a:load(c))if(a.url.equals(url))return a;for(Item a:saved(c))if(a.url.equals(url))return a;return null;}
  static List<Item> visible(Context c,String filter){load(c);return visibleCached(c,filter);}
  static List<Item> visibleCached(Context c,String filter){List<Item> list=cached();list.removeIf(i->!region(c).equals(regionOf(i.source))||!sourceEnabled(c,i.source)||!match(i,filter));Set<String> titles=new HashSet<>();list.removeIf(i->!titles.add(norm(i.title)));return list;}
@@ -177,7 +181,7 @@ final class News {
  }
  static void clearPhotos(Context c){BitmapStore.IMAGES.evictAll();prunePhotos(c,Collections.emptyList());}
  static void prunePhotos(Context c,List<Item> articles){
-  File[] files=c.getCacheDir().listFiles((dir,name)->name.startsWith("photo_")||name.startsWith("thumb_"));if(files==null)return;
+  File[] files=c.getCacheDir().listFiles((dir,name)->name.startsWith("photo_")||name.startsWith("thumb_"));if(files==null){availablePhotos=Collections.emptySet();return;}
   Set<File> keep=new HashSet<>();for(Item a:articles){keep.add(photo(c,a));keep.add(thumb(c,a));}for(Item a:saved(c)){keep.add(photo(c,a));keep.add(thumb(c,a));}
   List<File> retained=new ArrayList<>();long bytes=0;for(File file:files){if(!images(c)||!keep.contains(file)){file.delete();continue;}bytes+=file.length();retained.add(file);}
   Set<File> activeFiles=new HashSet<>();for(Item a:articles)if(region(c).equals(regionOf(a.source))){activeFiles.add(photo(c,a));activeFiles.add(thumb(c,a));}SharedPreferences.Editor eviction=prefs(c).edit();retained.sort(Comparator.<File,Boolean>comparing(activeFiles::contains).thenComparingLong(File::lastModified));for(File file:retained){if(bytes<=PHOTO_CACHE_LIMIT)break;long len=file.length();if(file.delete()){bytes-=len;eviction.putLong("evicted:"+file.getName(),System.currentTimeMillis());}}
@@ -186,6 +190,9 @@ final class News {
  static String status(Context c){return prefs(c).getString("status:"+region(c),"Ainda não atualizado");}
  static final ThreadLocal<SimpleDateFormat> DATE_LABEL=ThreadLocal.withInitial(()->new SimpleDateFormat("dd MMM · HH:mm",new Locale("pt","PT")));
  static String when(long d){return d==0?"":DATE_LABEL.get().format(new Date(d));}
+ static void mergeFresh(Map<String,Item> merged,List<Item> fresh,long now){for(Item a:fresh){Item prev=merged.get(a.url);if(a.date==0)a.date=prev!=null&&prev.date>0?prev.date:now;merged.put(a.url,a);}}
+ static boolean unchanged(boolean retained,int status,String hash,String previous){return status==304||(retained&&!hash.isEmpty()&&hash.equals(previous));}
+ static List<Item> limitItems(Collection<Item> items){List<Item> all=new ArrayList<>(items);all.sort((a,b)->Long.compare(b.date,a.date));Set<String> titles=new HashSet<>();Map<String,Integer> counts=new HashMap<>();all.removeIf(a->{String r=regionOf(a.source);if(!titles.add(r+"|"+a.source+"|"+norm(a.title)))return true;int count=counts.getOrDefault(r,0);if(count>=LIMIT)return true;counts.put(r,count+1);return false;});return all;}
  static long backoff(int failures){return failures<3?0:Math.min(24L,6L*(1L<<Math.min(2,failures-3)))*3600000L;}
  static String digest(byte[] body){try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(body));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
  static void refresh(Context c){
@@ -201,9 +208,9 @@ final class News {
     String etag=retained?settings.getString("etag:"+src[0],""):"",modified=retained?settings.getString("modified:"+src[0],""):"";
     Response response=request(src[1],MAX_FEED,etag,modified,Math.min(deadline,System.nanoTime()+TimeUnit.SECONDS.toNanos(15)));
     payload+=response.body.length;String hash=response.status==304?"":digest(response.body);
-    if(response.status!=304&&!(retained&&hash.equals(settings.getString("body:"+src[0],"")))){
+    if(!unchanged(retained,response.status,hash,settings.getString("body:"+src[0],""))){
      List<Item> fresh=parse(response.body,src[0],src[1],response.charset);if(fresh.isEmpty())throw new IOException("Sem artigos recentes");
-     for(Item a:fresh){Item prev=merged.get(a.url);if(a.date==0)a.date=prev!=null&&prev.date>0?prev.date:now;merged.put(a.url,a);}
+     mergeFresh(merged,fresh,now);
      hashes.put(src[0],hash);
     }
     if(response.status!=304)validators.put(src[0],response);
@@ -211,7 +218,7 @@ final class News {
    }catch(Exception ex){if(Thread.currentThread().isInterrupted())return;int count=settings.getInt("failcount:"+src[0],0)+1;settings.edit().putInt("failcount:"+src[0],count).putLong("retry:"+src[0],now+backoff(count)).apply();if(failures.length()>0)failures.append(", ");failures.append(src[0]);}
   }
   if(Thread.currentThread().isInterrupted())return;
-  List<Item> all=new ArrayList<>(merged.values());all.sort((a,b)->Long.compare(b.date,a.date));Set<String> titles=new HashSet<>();Map<String,Integer> counts=new HashMap<>();all.removeIf(a->{String r=regionOf(a.source);if(!titles.add(r+"|"+a.source+"|"+norm(a.title)))return true;int count=counts.getOrDefault(r,0);if(count>=LIMIT)return true;counts.put(r,count+1);return false;});
+  List<Item> all=limitItems(merged.values());
   try{
    if(ok>0||!hasSnapshot()||all.size()!=cached().size())save(c,all);
    SharedPreferences.Editor edit=settings.edit();for(Map.Entry<String,Response> e:validators.entrySet())edit.putString("etag:"+e.getKey(),e.getValue().etag).putString("modified:"+e.getKey(),e.getValue().modified);

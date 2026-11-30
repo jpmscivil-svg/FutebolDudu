@@ -37,6 +37,14 @@ try {
     }
     & $keytool -list -keystore $store -alias dudu -storepass:env DUDU_SETUP_PASSWORD
     if ($LASTEXITCODE -ne 0) { throw "Keystore password or alias incorrect." }
+    $certFile = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString() + '.der')
+    try {
+        & $keytool -exportcert -alias dudu -keystore $store -storepass:env DUDU_SETUP_PASSWORD -file $certFile
+        if ($LASTEXITCODE -ne 0) { throw "Certificate export failed." }
+        $fingerprint = (Get-FileHash -Algorithm SHA256 $certFile).Hash.ToLowerInvariant()
+    } finally { Remove-Item $certFile -ErrorAction SilentlyContinue }
+    $previousFingerprint = & gh variable get EXPECTED_CERT_SHA256 --repo $repo 2>$null
+    if ($LASTEXITCODE -eq 0 -and $previousFingerprint.Trim().ToLowerInvariant() -ne $fingerprint) { throw "Existing fingerprint differs. Refusing to replace signing identity." }
     function Set-DuduSecret([string]$name,[string]$value) {
         $value | & gh secret set $name --repo $repo
         if ($LASTEXITCODE -ne 0) { throw "Failed setting $name. Keep the local key; repair using the same key." }
@@ -45,6 +53,9 @@ try {
     Set-DuduSecret 'DUDU_STORE_PASSWORD' $password
     Set-DuduSecret 'DUDU_KEY_ALIAS' 'dudu'
     Set-DuduSecret 'DUDU_KEY_PASSWORD' $password
+    & gh variable set EXPECTED_CERT_SHA256 --repo $repo --body $fingerprint
+    if ($LASTEXITCODE -ne 0) { throw "Could not set certificate fingerprint. Retry with the same private key." }
+    Write-Host "Expected certificate SHA-256: $fingerprint"
     Write-Host "Signing configured. Back up the private keystore securely: $store"
     Write-Host "Do not share the key or password. Verify the certificate in the next CI build."
 } finally {

@@ -15,7 +15,9 @@ final class ArticleCache {
     private static File file(Context c,String url) {
         return new File(dir(c), UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8))+".txt");
     }
+    static void removeLegacy(Context c){File folder=new File(c.getCacheDir(),"article-text-v1");File[] files=folder.listFiles();if(files!=null)for(File x:files)if(x.isFile())x.delete();folder.delete();}
     static synchronized String read(Context c,String url) {
+        removeLegacy(c);
         File f=file(c,url);
         if(!f.isFile())return null;
         if(System.currentTimeMillis()-f.lastModified()>MAX_AGE||f.length()>180000){f.delete();return null;}
