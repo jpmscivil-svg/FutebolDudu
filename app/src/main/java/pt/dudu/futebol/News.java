@@ -21,7 +21,7 @@ final class News {
   {"Dia de Jogo", "https://diadejogo.pt/rss.xml"},
   {"O Jogo · Google News", "https://news.google.com/rss/search?q=site%3Aojogo.pt+futebol+when%3A2d&hl=pt-PT&gl=PT&ceid=PT%3Apt-150"},
   {"BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml"}, {"Sky Sports", "https://www.skysports.com/rss/11095"}, {"The Guardian", "https://www.theguardian.com/football/rss"},
-  {"RTP Desporto", "https://www.rtp.pt/noticias/rss/desporto"}, {"Le Monde Football", "https://www.lemonde.fr/en/football/rss_full.xml"}, {"Football Italia", "https://football-italia.net/feed/"}, {"Portugueses no estrangeiro · Google News", "https://news.google.com/rss/search?q=portugueses+futebol+estrangeiro+when%3A2d&hl=pt-PT&gl=PT&ceid=PT%3Apt-150"}
+  {"RTP Desporto", "https://www.rtp.pt/noticias/rss/desporto"}, {"Le Monde Football", "https://www.lemonde.fr/en/football/rss_full.xml"}, {"Football Italia", "https://football-italia.net/feed/"}, {"PortuGOAL", "https://portugoal.net/rss?format=feed&type=rss"}
  };
  static final ExecutorService IO = Executors.newSingleThreadExecutor();
  static final ExecutorService DISK = Executors.newSingleThreadExecutor();
@@ -41,10 +41,11 @@ final class News {
  }
  static SharedPreferences prefs(Context c){return c.getSharedPreferences("news",0);}
  static boolean images(Context c){return prefs(c).getBoolean("images",true);}
- static boolean sourceEnabled(Context c,String s){return !"ESPN FC".equals(s)&&prefs(c).getBoolean("source:"+s,!s.contains("Google News"));}
+ static String sourceHealth(Context c,String source){SharedPreferences p=prefs(c);long last=p.getLong("lastOK:"+source,0),retry=p.getLong("retry:"+source,0);if(retry>System.currentTimeMillis())return "pausa até "+when(retry);if(p.getInt("failcount:"+source,0)>0)return "sem resposta";if(last>0)return "OK "+when(last)+" · "+(p.getInt("payload:"+source,0)/1024)+" KiB";return "por verificar";}
+ static boolean sourceEnabled(Context c,String s){return !"ESPN FC".equals(s)&&!"Portugueses no estrangeiro · Google News".equals(s)&&prefs(c).getBoolean("source:"+s,!s.contains("Google News")&&!"Maisfutebol".equals(s));}
  static final String[] REGIONS={"Portugal","UK","Internacional"};
  static String region(Context c){return prefs(c).getString("region","Portugal");}
- static String regionOf(String source){switch(source){case "BBC Sport":case "Sky Sports":case "The Guardian":return "UK";case "ESPN FC":case "Le Monde Football":case "Football Italia":case "Portugueses no estrangeiro · Google News":return "Internacional";default:return "Portugal";}}
+ static String regionOf(String source){switch(source){case "BBC Sport":case "Sky Sports":case "The Guardian":return "UK";case "ESPN FC":case "PortuGOAL":case "Le Monde Football":case "Football Italia":case "Portugueses no estrangeiro · Google News":return "Internacional";default:return "Portugal";}}
  static String filter(Context c){return prefs(c).getString("filter:"+region(c),"Portugal".equals(region(c))?prefs(c).getString("filter","Todos"):"Todos");}
  static long lastSuccess(Context c){return prefs(c).getLong("lastSuccess:"+region(c),0);}
  static String failures(Context c){return prefs(c).getString("failures:"+region(c),"");}
@@ -143,7 +144,7 @@ final class News {
  static synchronized boolean toggleBookmark(Context c,Item item){List<Item> list=saved(c);boolean removed=list.removeIf(a->a.url.equals(item.url));if(!removed){if(list.size()>=500)return false;list.add(0,item);}AtomicFile file=new AtomicFile(new File(c.getFilesDir(),"bookmarks.json"));FileOutputStream stream=null;try{JSONArray array=new JSONArray();for(Item i:list)array.put(i.json());stream=file.startWrite();stream.write(array.toString().getBytes(StandardCharsets.UTF_8));file.finishWrite(stream);bookmarks=Collections.unmodifiableList(new ArrayList<>(list));prefs(c).edit().remove("bookmarks_json").apply();return true;}catch(Exception ex){if(stream!=null)file.failWrite(stream);return false;}}
  static Item find(Context c,String url){for(Item a:load(c))if(a.url.equals(url))return a;for(Item a:saved(c))if(a.url.equals(url))return a;return null;}
  static List<Item> visible(Context c,String filter){load(c);return visibleCached(c,filter);}
- static List<Item> visibleCached(Context c,String filter){List<Item> list=cached();list.removeIf(i->!region(c).equals(regionOf(i.source))||!sourceEnabled(c,i.source)||!match(i,filter));return list;}
+ static List<Item> visibleCached(Context c,String filter){List<Item> list=cached();list.removeIf(i->!region(c).equals(regionOf(i.source))||!sourceEnabled(c,i.source)||!match(i,filter));Set<String> titles=new HashSet<>();list.removeIf(i->!titles.add(norm(i.title)));return list;}
  static String photoId(Item a){return UUID.nameUUIDFromBytes((a.url+"\n"+a.image).getBytes(StandardCharsets.UTF_8)).toString();}
  static File photo(Context c,Item a){return new File(c.getCacheDir(),"photo_"+photoId(a)+".jpg");}
  static File thumb(Context c,Item a){return new File(c.getCacheDir(),"thumb_"+photoId(a)+".jpg");}
@@ -173,7 +174,8 @@ final class News {
   File[] files=c.getCacheDir().listFiles((dir,name)->name.startsWith("photo_")||name.startsWith("thumb_"));if(files==null)return;
   Set<File> keep=new HashSet<>();for(Item a:articles){keep.add(photo(c,a));keep.add(thumb(c,a));}for(Item a:saved(c)){keep.add(photo(c,a));keep.add(thumb(c,a));}
   List<File> retained=new ArrayList<>();long bytes=0;for(File file:files){if(!images(c)||!keep.contains(file)){file.delete();continue;}bytes+=file.length();retained.add(file);}
-  retained.sort(Comparator.comparingLong(File::lastModified));for(File file:retained){if(bytes<=PHOTO_CACHE_LIMIT)break;long len=file.length();if(file.delete()){bytes-=len;prefs(c).edit().putLong("evicted:"+file.getName(),System.currentTimeMillis()).apply();}}
+  Set<File> activeFiles=new HashSet<>();for(Item a:articles)if(region(c).equals(regionOf(a.source))){activeFiles.add(photo(c,a));activeFiles.add(thumb(c,a));}retained.sort(Comparator.<File,Boolean>comparing(activeFiles::contains).thenComparingLong(File::lastModified));for(File file:retained){if(bytes<=PHOTO_CACHE_LIMIT)break;long len=file.length();if(file.delete()){bytes-=len;prefs(c).edit().putLong("evicted:"+file.getName(),System.currentTimeMillis()).apply();}}
+  SharedPreferences p=prefs(c);SharedPreferences.Editor cleaner=p.edit();long now=System.currentTimeMillis();for(Map.Entry<String,?> e:p.getAll().entrySet())if(e.getKey().startsWith("evicted:")&&e.getValue() instanceof Long&&now-(Long)e.getValue()>=86400000L)cleaner.remove(e.getKey());cleaner.apply();
  }
  static String status(Context c){return prefs(c).getString("status:"+region(c),"Ainda não atualizado");}
  static String when(long d){if(d==0)return "";return new SimpleDateFormat("dd MMM · HH:mm",new Locale("pt","PT")).format(new Date(d));}
@@ -181,37 +183,37 @@ final class News {
  static String digest(byte[] body){try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(body));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
  static void refresh(Context c){
   long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
-  String active=region(c);long now=System.currentTimeMillis();Map<String,Item> merged=new LinkedHashMap<>();for(Item a:load(c))if(a.date>now-7L*86400000&&!"ESPN FC".equals(a.source))merged.put(a.url,a);
-  int enabled=0,ok=0;StringBuilder failures=new StringBuilder();SharedPreferences settings=prefs(c);Map<String,Response> validators=new HashMap<>();Map<String,String> hashes=new HashMap<>();
+  String active=region(c);long now=System.currentTimeMillis();Map<String,Item> merged=new LinkedHashMap<>();for(Item a:load(c))if(a.date>now-7L*86400000&&!"ESPN FC".equals(a.source)&&!"Portugueses no estrangeiro · Google News".equals(a.source))merged.put(a.url,a);
+  int enabled=0,ok=0;StringBuilder failures=new StringBuilder();SharedPreferences settings=prefs(c);Map<String,Response> validators=new HashMap<>();Map<String,String> hashes=new HashMap<>();long payload=0;
   for(String[] src:SOURCES){
    if(Thread.currentThread().isInterrupted())return;if(!active.equals(regionOf(src[0]))||!sourceEnabled(c,src[0]))continue;enabled++;
    if(settings.getLong("retry:"+src[0],0)>now){if(failures.length()>0)failures.append(", ");failures.append(src[0]).append(" (pausa)");continue;}
    try{
-    if(System.nanoTime()>=deadline)throw new IOException("Prazo excedido");
+    if(System.nanoTime()>=deadline){if(failures.length()>0)failures.append(", ");failures.append(src[0]).append(" (adiado)");continue;}
     boolean retained=merged.values().stream().anyMatch(a->a.source.equals(src[0]));
     String etag=retained?settings.getString("etag:"+src[0],""):"",modified=retained?settings.getString("modified:"+src[0],""):"";
     Response response=request(src[1],MAX_FEED,etag,modified,Math.min(deadline,System.nanoTime()+TimeUnit.SECONDS.toNanos(15)));
-    String hash=response.status==304?"":digest(response.body);
+    payload+=response.body.length;String hash=response.status==304?"":digest(response.body);
     if(response.status!=304&&!(retained&&hash.equals(settings.getString("body:"+src[0],"")))){
      List<Item> fresh=parse(response.body,src[0],src[1],response.charset);if(fresh.isEmpty())throw new IOException("Sem artigos recentes");
      for(Item a:fresh){Item prev=merged.get(a.url);if(a.date==0)a.date=prev!=null&&prev.date>0?prev.date:now;merged.put(a.url,a);}
      hashes.put(src[0],hash);
     }
     if(response.status!=304)validators.put(src[0],response);
-    settings.edit().remove("retry:"+src[0]).remove("failcount:"+src[0]).apply();ok++;
+    settings.edit().remove("retry:"+src[0]).remove("failcount:"+src[0]).putLong("lastOK:"+src[0],System.currentTimeMillis()).putInt("payload:"+src[0],response.body.length).apply();ok++;
    }catch(Exception ex){if(Thread.currentThread().isInterrupted())return;int count=settings.getInt("failcount:"+src[0],0)+1;settings.edit().putInt("failcount:"+src[0],count).putLong("retry:"+src[0],now+backoff(count)).apply();if(failures.length()>0)failures.append(", ");failures.append(src[0]);}
   }
   if(Thread.currentThread().isInterrupted())return;
-  List<Item> all=new ArrayList<>(merged.values());all.sort((a,b)->Long.compare(b.date,a.date));Set<String> titles=new HashSet<>();Map<String,Integer> counts=new HashMap<>();all.removeIf(a->{String r=regionOf(a.source);if(!titles.add(r+"|"+norm(a.title)))return true;int count=counts.getOrDefault(r,0);if(count>=LIMIT)return true;counts.put(r,count+1);return false;});
+  List<Item> all=new ArrayList<>(merged.values());all.sort((a,b)->Long.compare(b.date,a.date));Set<String> titles=new HashSet<>();Map<String,Integer> counts=new HashMap<>();all.removeIf(a->{String r=regionOf(a.source);if(!titles.add(r+"|"+a.source+"|"+norm(a.title)))return true;int count=counts.getOrDefault(r,0);if(count>=LIMIT)return true;counts.put(r,count+1);return false;});
   try{
    if(ok>0||!hasSnapshot()||all.size()!=cached().size())save(c,all);
    SharedPreferences.Editor edit=settings.edit();for(Map.Entry<String,Response> e:validators.entrySet())edit.putString("etag:"+e.getKey(),e.getValue().etag).putString("modified:"+e.getKey(),e.getValue().modified);
    for(Map.Entry<String,String> h:hashes.entrySet())edit.putString("body:"+h.getKey(),h.getValue());long previous=settings.getLong("lastSuccess:"+active,0);if(ok>0)edit.putLong("lastSuccess:"+active,System.currentTimeMillis());
-   edit.putString("status:"+active,(ok==0?(previous>0?"Sem atualização — notícias de "+when(previous):"Sem atualização"):"Atualizado "+when(System.currentTimeMillis()))+" · "+ok+"/"+enabled+" fontes").putString("failures:"+active,failures.toString()).apply();
+   edit.putLong("payload:"+active,payload).putString("status:"+active,(ok==0?(previous>0?"Sem atualização — notícias de "+when(previous):"Sem atualização"):"Atualizado "+when(System.currentTimeMillis()))+" · "+ok+"/"+enabled+" fontes").putString("failures:"+active,failures.toString()).apply();
   }catch(Exception ex){settings.edit().putString("status:"+active,"Erro ao guardar notícias").apply();all=cached();}
   NewsWidget.updateAll(c);notifyReaders();
   boolean photosChanged=false;long photoDeadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
-  if(images(c)){int count=0;List<Item> candidates=new ArrayList<>(all);String selected=filter(c);candidates.removeIf(a->!active.equals(regionOf(a.source))||!sourceEnabled(c,a.source));candidates.sort((a,b)->Boolean.compare(match(b,selected),match(a,selected)));if(candidates.size()>50)candidates=new ArrayList<>(candidates.subList(0,50));for(Item a:candidates){if(Thread.currentThread().isInterrupted()||System.nanoTime()>=photoDeadline)break;if(!active.equals(regionOf(a.source))||!sourceEnabled(c,a.source)||a.image.isEmpty()||(photo(c,a).isFile()&&thumb(c,a).isFile()))continue;if(now-settings.getLong("evicted:"+photo(c,a).getName(),0)<86400000L||now-settings.getLong("evicted:"+thumb(c,a).getName(),0)<86400000L)continue;if(count++>=12)break;photosChanged|=fetchPhoto(c,a,photoDeadline);}}
+  if(images(c)){int count=0;List<Item> candidates=new ArrayList<>(all);String selected=settings.getString("filter:"+active,"Todos");candidates.removeIf(a->!active.equals(regionOf(a.source))||!sourceEnabled(c,a.source));candidates.sort((a,b)->Boolean.compare(match(b,selected),match(a,selected)));if(candidates.size()>50)candidates=new ArrayList<>(candidates.subList(0,50));for(Item a:candidates){if(Thread.currentThread().isInterrupted()||System.nanoTime()>=photoDeadline)break;if(!active.equals(regionOf(a.source))||!sourceEnabled(c,a.source)||a.image.isEmpty()||(photo(c,a).isFile()&&thumb(c,a).isFile()))continue;if(now-settings.getLong("evicted:"+photo(c,a).getName(),0)<86400000L||now-settings.getLong("evicted:"+thumb(c,a).getName(),0)<86400000L)continue;if(count++>=12)break;photosChanged|=fetchPhoto(c,a,photoDeadline);}}
   prunePhotos(c,all);if(photosChanged){NewsWidget.updateAll(c);notifyReaders();}
  }
 }

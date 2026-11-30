@@ -70,7 +70,7 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           BYTES=$(stat -c%s "$APK")
           echo "APK bytes: $BYTES" >> "$GITHUB_STEP_SUMMARY"
-          test "$BYTES" -le 5242880
+          test "$BYTES" -le 2097152
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee apk-signature.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -112,7 +112,11 @@ jobs:
   emulator-smoke:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 30, 35]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -128,10 +132,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 15 device smoke
+      - name: Android device smoke
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           profile: pixel_6
@@ -140,6 +144,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Emulator-smoke-and-performance
+          name: Emulator-smoke-and-performance-api${{ matrix.api }}
           path: smoke-results/
           if-no-files-found: warn

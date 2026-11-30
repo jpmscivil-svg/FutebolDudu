@@ -28,12 +28,27 @@ public final class SmokeRunner extends Instrumentation {
             List<News.Item> fixture = new ArrayList<>();
             for (int i = 0; i < 80; i++) {
                 fixture.add(new News.Item("FC Porto fixture " + i,
-                        "https://example.org/" + i, "Teste", "Notícia de teste", "", "Futebol",
+                        "https://example.org/" + i, "Teste", "Notícia de teste", "https://example.org/photo/"+i+".jpg", "Futebol",
                         System.currentTimeMillis() - i * 60000L));
             }
+            News.Item uk=new News.Item("Portugal boss names squad","https://example.org/uk","BBC Sport","Fixture","","Futebol",System.currentTimeMillis());
+            fixture.add(uk);
             News.save(context, fixture);
+            android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(640,400,android.graphics.Bitmap.Config.RGB_565);
+            image.eraseColor(0xffbc202a);
+            for(News.Item item:fixture){if(!item.image.isEmpty()){require(News.writeJpeg(News.photo(context,item),image,75),"photo fixture write");require(News.createThumb(context,item,image),"thumbnail fixture write");}}
+            image.recycle();
+            String publicText="Fictional public test article. No network request is required.";
+            ArticleCache.write(context,"https://www.bbc.co.uk/sport/football/fixture",publicText);
+            require(publicText.equals(ArticleReader.read(context,"https://www.bbc.co.uk/sport/football/fixture","").text),"cache-first reader");
+            require(News.toggleBookmark(context,fixture.get(0)),"bookmark write");
+            News.bookmarks=null;
+            require(News.saved(context).size()==1,"bookmark reload");
+            require(News.toggleBookmark(context,fixture.get(0)),"bookmark remove");
+            News.bookmarks=null;
+            require(News.saved(context).isEmpty(),"bookmark reload after remove");
             News.prefs(context).edit().putLong("lastSuccess:Portugal", System.currentTimeMillis()).putString("region", "Portugal")
-                    .putString("filter", "Todos").putBoolean("images", false).commit();
+                    .putString("filter", "Todos").putBoolean("images", true).commit();
             Intent intent = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             MainActivity activity = (MainActivity) startActivitySync(intent);
             waitForIdleSync();
@@ -46,6 +61,8 @@ public final class SmokeRunner extends Instrumentation {
                 activity.query = "";
                 activity.renderList();
                 require(activity.list.getAdapter().getCount() == 80, "clear search");
+                News.prefs(context).edit().putString("region","UK").apply();activity.render();require(activity.list.getAdapter().getCount()==1,"UK region isolation");
+                News.prefs(context).edit().putString("region","Portugal").apply();activity.render();require(activity.list.getAdapter().getCount()==80,"Portugal region isolation");
             });
             WidgetRows.Rows rows = new WidgetRows.Rows(context);
             rows.onCreate();
@@ -59,6 +76,7 @@ public final class SmokeRunner extends Instrumentation {
                 View view = rows.getViewAt(0).apply(context, new FrameLayout(context));
                 TextView title = view.findViewById(R.id.row_title);
                 require(title.getText().toString().equals("FC Porto fixture 0"), "widget headline");
+                require(view.findViewById(R.id.row_photo).getVisibility()==View.VISIBLE,"widget photo");
                 activity.finish();
             });
             rows.onDestroy();
