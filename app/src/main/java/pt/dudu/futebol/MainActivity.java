@@ -11,7 +11,7 @@ public class MainActivity extends Activity {
  TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);return t;}
  GradientDrawable bg(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
  TextView button(String s,Runnable run){TextView t=text(s,14,RED,true);t.setGravity(Gravity.CENTER);t.setPadding(dp(12),dp(12),dp(12),dp(12));t.setBackground(bg(PANEL,12));t.setOnClickListener(v->run.run());return t;}
- static boolean bookmarked(Context c,String url){for(News.Item a:News.saved(c))if(a.url.equals(url))return true;return false;}
+ static boolean bookmarked(Context c,String url){for(News.Item a:News.savedCached())if(a.url.equals(url))return true;return false;}
  static void toggleSaved(Context c,String url){News.Item a=News.find(c,url);if(a!=null)News.toggleBookmark(c,a);}
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setPadding(dp(16),dp(10),dp(16),dp(8));setContentView(root);
   if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,in)->{android.graphics.Insets bars=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());v.setPadding(dp(16)+bars.left,dp(10)+bars.top,dp(16)+bars.right,dp(8)+bars.bottom);return in;});
@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
  void renderList(){
   if(list==null||adapter==null)return;
   String viewKey=News.region(this)+"|"+News.filter(this)+"|"+saved+"|"+query;boolean sameView=viewKey.equals(renderedView);renderedView=viewKey;int first=list.getFirstVisiblePosition();View top=list.getChildAt(0);int offset=top==null?0:top.getTop();String anchor=first>=0&&first<items.size()?items.get(first).url:null;
-  List<News.Item> next=saved?News.saved(this):News.visibleCached(this,News.filter(this));String q=News.norm(query);next.removeIf(a->!q.isEmpty()&&!a.searchText.contains(q));items=next;
+  List<News.Item> next=saved?News.savedCached():News.visibleCached(this,News.filter(this));String q=News.norm(query);next.removeIf(a->!q.isEmpty()&&!a.searchText.contains(q));items=next;
   count.setText((saved?"GUARDADOS":"ÚLTIMAS NOTÍCIAS")+"  /  "+items.size());if(items.isEmpty())count.setText(saved?"Ainda não tem notícias guardadas.":!News.hasSnapshot()||RefreshJob.scheduler(this).getPendingJob(RefreshJob.NOW)!=null?"A carregar notícias…":"Sem notícias. Toque em ↻ para atualizar.");
   adapter.notifyDataSetChanged();if(!sameView){list.setSelection(0);return;}if(anchor!=null){for(int i=0;i<items.size();i++)if(anchor.equals(items.get(i).url)){list.setSelectionFromTop(i,offset);break;}}
  }

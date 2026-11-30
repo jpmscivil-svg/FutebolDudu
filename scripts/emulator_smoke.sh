@@ -3,7 +3,7 @@ set -euo pipefail
 mkdir -p smoke-results
 adb install -r smoke-apks/app-debug.apk
 adb install -r smoke-apks/app-debug-androidTest.apk
-adb logcat -c
+adb logcat -c || echo "Warning: legacy emulator refused to clear logs; checking only app crashes."
 adb shell am instrument -w -r pt.dudu.futebol.test/pt.dudu.futebol.SmokeRunner | tee smoke-results/instrumentation.txt
 grep -q 'DUDU_SMOKE_PASS' smoke-results/instrumentation.txt
 adb shell am force-stop pt.dudu.futebol
@@ -20,4 +20,4 @@ adb shell dumpsys gfxinfo pt.dudu.futebol > smoke-results/frames.txt
 adb shell dumpsys jobscheduler > smoke-results/jobs.txt
 adb exec-out screencap -p > smoke-results/screenshot.png
 adb logcat -d -s AndroidRuntime:E > smoke-results/runtime-errors.txt
-if grep -q 'FATAL EXCEPTION' smoke-results/runtime-errors.txt; then exit 1; fi
+if grep -Eq 'Process: pt\.dudu\.futebol([,: ]|$)' smoke-results/runtime-errors.txt; then exit 1; fi
