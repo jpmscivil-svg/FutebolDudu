@@ -23,6 +23,11 @@ final class ArticleReader {
         Result(String text,String message){this.text=text;this.message=message;}
     }
     static Result fallback(String message){return new Result(null,message+" · Resumo da fonte");}
+    static Result read(android.content.Context c,String address,String summary){
+        String cached=ArticleCache.read(c,address);if(cached!=null)return new Result(cached,"cache");
+        if(News.prefs(c).getBoolean("reader_wifi_only",false)){android.net.ConnectivityManager cm=(android.net.ConnectivityManager)c.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);if(cm==null||cm.isActiveNetworkMetered())return fallback("Texto disponível apenas em ligação não tarifada");}
+        Result result=read(address,summary);if(result.text!=null&&!Thread.currentThread().isInterrupted())ArticleCache.write(c,address,result.text);return result;
+    }
     static Result read(String address,String summary){
         try{
             if(!News.https(address)||!allowed(new URL(address).getHost()))return fallback("Abra a fonte original para ler a notícia");

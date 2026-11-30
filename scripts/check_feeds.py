@@ -38,5 +38,6 @@ def probe(source):
     result["seconds"] = round(time.monotonic() - start, 2)
     return result
 
+candidates = [("PortuGOAL candidate", "https://portugoal.net/rss?format=feed&type=rss"), ("PortuGOAL home candidate", "https://portugoal.net/?format=feed&type=rss")]
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-    print(json.dumps(list(pool.map(probe, feeds)), ensure_ascii=False, indent=2))
+    print(json.dumps({"configured": list(pool.map(probe, feeds)), "candidates": list(pool.map(probe, candidates))}, ensure_ascii=False, indent=2))

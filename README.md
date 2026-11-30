@@ -57,3 +57,5 @@ Portugal, UK and International are outlet-based sections. UK includes BBC Sport,
 
 ## v0.1.3 follow-up
 Public-text extraction is opt-in; recognized subscription markers cause a fallback, not extraction. Extraction completeness and publisher-specific layouts remain unverified. ESPN removed; RTP Desporto and Le Monde Football are candidate feeds subject to CI probes. Google News sources default off on fresh installs. Backoff and body hashing avoid repeated failure requests and unchanged-body parsing. DNS rebinding remains a residual risk; this is a personal test build, not approved for public distribution. Persistent signing requires private repository secrets.
+
+Reader cache: extracted text only, 5 MiB maximum, seven-day expiry; cache-first and optional unmetered-network-only loading. Saved headlines use an atomic separate bookmarks file (existing preference migrated on successful bookmark write); saved article text is not guaranteed permanent. PortuGOAL candidates are tested but not enabled without live verification.

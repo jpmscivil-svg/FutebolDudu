@@ -41,7 +41,7 @@ final class News {
  }
  static SharedPreferences prefs(Context c){return c.getSharedPreferences("news",0);}
  static boolean images(Context c){return prefs(c).getBoolean("images",true);}
- static boolean sourceEnabled(Context c,String s){return prefs(c).getBoolean("source:"+s,!s.contains("Google News"));}
+ static boolean sourceEnabled(Context c,String s){return !"ESPN FC".equals(s)&&prefs(c).getBoolean("source:"+s,!s.contains("Google News"));}
  static final String[] REGIONS={"Portugal","UK","Internacional"};
  static String region(Context c){return prefs(c).getString("region","Portugal");}
  static String regionOf(String source){switch(source){case "BBC Sport":case "Sky Sports":case "The Guardian":return "UK";case "ESPN FC":case "Le Monde Football":case "Football Italia":case "Portugueses no estrangeiro · Google News":return "Internacional";default:return "Portugal";}}
@@ -138,8 +138,9 @@ final class News {
  static File cache(Context c){return new File(c.getFilesDir(),"news.json");}
  static synchronized List<Item> load(Context c){if(snapshot!=null)return cached();List<Item> list=new ArrayList<>();try(InputStream in=new AtomicFile(cache(c)).openRead();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);JSONArray a=new JSONArray(new String(out.toByteArray(),StandardCharsets.UTF_8));for(int i=0;i<a.length();i++)list.add(Item.from(a.getJSONObject(i)));}catch(Exception ignored){}long fallback=cache(c).lastModified();if(fallback<=0)fallback=System.currentTimeMillis();for(Item item:list)if(item.date==0)item.date=fallback;snapshot=Collections.unmodifiableList(new ArrayList<>(list));return cached();}
  static synchronized void save(Context c,List<Item> list)throws Exception{JSONArray a=new JSONArray();for(Item i:list)a.put(i.json());AtomicFile f=new AtomicFile(cache(c));FileOutputStream out=f.startWrite();try{out.write(a.toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(out);snapshot=Collections.unmodifiableList(new ArrayList<>(list));}catch(Exception ex){f.failWrite(out);throw ex;}}
- static synchronized List<Item> saved(Context c){List<Item> out=new ArrayList<>();try{JSONArray a=new JSONArray(prefs(c).getString("bookmarks_json","[]"));for(int i=0;i<a.length();i++)out.add(Item.from(a.getJSONObject(i)));}catch(Exception ignored){}return out;}
- static synchronized void toggleBookmark(Context c,Item item){List<Item> list=saved(c);boolean removed=list.removeIf(a->a.url.equals(item.url));if(!removed)list.add(0,item);try{JSONArray a=new JSONArray();for(Item i:list)a.put(i.json());prefs(c).edit().putString("bookmarks_json",a.toString()).apply();}catch(Exception ignored){}}
+ static volatile List<Item> bookmarks;
+ static synchronized List<Item> saved(Context c){if(bookmarks!=null)return new ArrayList<>(bookmarks);List<Item> out=new ArrayList<>();try{File file=new File(c.getFilesDir(),"bookmarks.json");String json=file.exists()||new File(file.getPath()+".bak").exists()?new String(new AtomicFile(file).readFully(),StandardCharsets.UTF_8):prefs(c).getString("bookmarks_json","[]");JSONArray a=new JSONArray(json);for(int i=0;i<a.length();i++)out.add(Item.from(a.getJSONObject(i)));}catch(Exception ignored){}bookmarks=Collections.unmodifiableList(out);return new ArrayList<>(out);}
+ static synchronized boolean toggleBookmark(Context c,Item item){List<Item> list=saved(c);boolean removed=list.removeIf(a->a.url.equals(item.url));if(!removed){if(list.size()>=500)return false;list.add(0,item);}AtomicFile file=new AtomicFile(new File(c.getFilesDir(),"bookmarks.json"));FileOutputStream stream=null;try{JSONArray array=new JSONArray();for(Item i:list)array.put(i.json());stream=file.startWrite();stream.write(array.toString().getBytes(StandardCharsets.UTF_8));file.finishWrite(stream);bookmarks=Collections.unmodifiableList(new ArrayList<>(list));prefs(c).edit().remove("bookmarks_json").apply();return true;}catch(Exception ex){if(stream!=null)file.failWrite(stream);return false;}}
  static Item find(Context c,String url){for(Item a:load(c))if(a.url.equals(url))return a;for(Item a:saved(c))if(a.url.equals(url))return a;return null;}
  static List<Item> visible(Context c,String filter){load(c);return visibleCached(c,filter);}
  static List<Item> visibleCached(Context c,String filter){List<Item> list=cached();list.removeIf(i->!region(c).equals(regionOf(i.source))||!sourceEnabled(c,i.source)||!match(i,filter));return list;}
@@ -167,6 +168,7 @@ final class News {
    createThumb(c,a,b);return true;
   }catch(Exception ignored){return false;}finally{if(b!=null)b.recycle();}
  }
+ static void clearPhotos(Context c){BitmapStore.IMAGES.evictAll();prunePhotos(c,Collections.emptyList());}
  static void prunePhotos(Context c,List<Item> articles){
   File[] files=c.getCacheDir().listFiles((dir,name)->name.startsWith("photo_")||name.startsWith("thumb_"));if(files==null)return;
   Set<File> keep=new HashSet<>();for(Item a:articles){keep.add(photo(c,a));keep.add(thumb(c,a));}for(Item a:saved(c)){keep.add(photo(c,a));keep.add(thumb(c,a));}
@@ -179,7 +181,7 @@ final class News {
  static String digest(byte[] body){try{return java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(body));}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
  static void refresh(Context c){
   long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
-  String active=region(c);long now=System.currentTimeMillis();Map<String,Item> merged=new LinkedHashMap<>();for(Item a:load(c))if(a.date>now-7L*86400000)merged.put(a.url,a);
+  String active=region(c);long now=System.currentTimeMillis();Map<String,Item> merged=new LinkedHashMap<>();for(Item a:load(c))if(a.date>now-7L*86400000&&!"ESPN FC".equals(a.source))merged.put(a.url,a);
   int enabled=0,ok=0;StringBuilder failures=new StringBuilder();SharedPreferences settings=prefs(c);Map<String,Response> validators=new HashMap<>();Map<String,String> hashes=new HashMap<>();
   for(String[] src:SOURCES){
    if(Thread.currentThread().isInterrupted())return;if(!active.equals(regionOf(src[0]))||!sourceEnabled(c,src[0]))continue;enabled++;
