@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'pt.dudu.futebol'
     compileSdk 35
-    defaultConfig { applicationId 'pt.dudu.futebol'; minSdk 26; targetSdk 35; versionCode ((System.getenv('GITHUB_RUN_NUMBER') ?: '2') as int); versionName '0.1.4' }
+    defaultConfig { applicationId 'pt.dudu.futebol'; minSdk 26; targetSdk 35; versionCode ((System.getenv('GITHUB_RUN_NUMBER') ?: '2') as int); versionName '0.1.5' }
     def signingPath = System.getenv('DUDU_SIGNING_FILE')
     if (signingPath) {
         signingConfigs {

@@ -76,7 +76,7 @@ public final class SmokeRunner extends Instrumentation {
             require(java.util.Arrays.equals(broken,java.nio.file.Files.readAllBytes(bookmarks.toPath())),"corrupt file preserved");
             require(bookmarks.delete(),"remove synthetic corruption fixture");
             News.bookmarks=null;News.saved(context);
-            News.prefs(context).edit().putLong("lastSuccess:Portugal", System.currentTimeMillis()).putString("region", "Portugal")
+            News.prefs(context).edit().putLong("lastSuccess:Portugal", System.currentTimeMillis()).putLong("lastSuccess:UK",System.currentTimeMillis()).putLong("lastSuccess:Internacional",System.currentTimeMillis()).putString("region", "Portugal")
                     .putString("filter", "Todos").putBoolean("images", true).commit();
             Intent intent = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             MainActivity activity = (MainActivity) startActivitySync(intent);
@@ -94,11 +94,36 @@ public final class SmokeRunner extends Instrumentation {
                 News.prefs(context).edit().putString("region","UK").apply();activity.render();require(activity.list.getAdapter().getCount()==1,"UK region isolation");
                 News.prefs(context).edit().putString("region","Portugal").apply();activity.render();require(activity.list.getAdapter().getCount()==80,"Portugal region isolation");
             });
+            // Real tab clicks after the ListView has laid out and scrolled.
+            runOnMainSync(()->activity.list.setSelection(45));
+            waitForIdleSync();
+            runOnMainSync(()->activity.regions.getChildAt(1).performClick());
+            waitForIdleSync();
+            runOnMainSync(()->{require(activity.adapter.getCount()==1,"UK actual click");require(activity.adapter.getItemId(45)==android.widget.AdapterView.INVALID_ROW_ID,"stale adapter position");});
+            runOnMainSync(()->activity.regions.getChildAt(2).performClick());
+            waitForIdleSync();
+            runOnMainSync(()->{require(activity.adapter.getCount()==0,"empty international actual click");require(activity.adapter.getItemId(0)==android.widget.AdapterView.INVALID_ROW_ID,"empty adapter ID");});
+            runOnMainSync(()->activity.regions.getChildAt(0).performClick());
+            waitForIdleSync();
+            runOnMainSync(()->require(activity.adapter.getCount()==80,"return to Portugal"));
+            // Empty UK, as on a new installation before the first regional fetch.
+            List<News.Item> portugalOnly=new ArrayList<>(fixture);portugalOnly.remove(uk);News.save(context,portugalOnly);
+            runOnMainSync(()->{activity.render();activity.list.setSelection(35);});
+            waitForIdleSync();
+            runOnMainSync(()->activity.regions.getChildAt(1).performClick());
+            waitForIdleSync();
+            runOnMainSync(()->require(activity.adapter.getCount()==0,"first UK visit empty"));
+            runOnMainSync(()->activity.regions.getChildAt(2).performClick());
+            waitForIdleSync();
+            runOnMainSync(()->require(activity.adapter.getCount()==0,"first international visit empty"));
+            News.save(context,fixture);
+            runOnMainSync(()->activity.regions.getChildAt(0).performClick());
+            waitForIdleSync();
             WidgetRows.Rows rows = new WidgetRows.Rows(context);
             rows.onCreate();
             rows.onDataSetChanged();
             require(rows.getCount() == 50, "widget row limit");
-            require(rows.hasStableIds(), "widget stable IDs");
+            require(rows.hasStableIds(), "widget stable IDs");require(rows.getItemId(80)==android.widget.AdapterView.INVALID_ROW_ID,"widget stale position");
             long id = rows.getItemId(0);
             rows.onDataSetChanged();
             require(id == rows.getItemId(0), "widget identity");

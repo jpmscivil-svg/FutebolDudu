@@ -27,7 +27,7 @@ final class News {
  static final ExecutorService DISK = Executors.newSingleThreadExecutor();
  static final java.util.concurrent.CopyOnWriteArrayList<Runnable> OBSERVERS = new java.util.concurrent.CopyOnWriteArrayList<>();
  private static volatile List<Item> snapshot;
- static void notifyReaders(){new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{for(Runnable r:OBSERVERS)r.run();});}
+ static void notifyReaders(){new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{for(Runnable r:OBSERVERS){try{r.run();}catch(RuntimeException ex){android.util.Log.e("FutebolDudu","News observer failed",ex);}}});}
  static boolean hasSnapshot(){return snapshot!=null;}
  static List<Item> cached(){List<Item> s=snapshot;return s==null?new ArrayList<>():new ArrayList<>(s);}
  static final class BitmapStore {static final android.util.LruCache<String,Bitmap> IMAGES=new android.util.LruCache<String,Bitmap>(8*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getAllocationByteCount();}};}
