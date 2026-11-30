@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Probe publisher-provided feeds without crawling articles. A source outage is diagnostic."""
 import concurrent.futures
+import hashlib
+import os
 import json
 import pathlib
 import re
@@ -33,6 +35,18 @@ def probe(source):
         items = [x for x in root.iter() if local(x.tag) in ("item", "entry")]
         result.update(items=len(items), has_date=sum(any(local(c.tag) in ("pubdate", "published", "updated", "date") for c in x) for x in items),
                       result="ok" if items else "empty")
+        fixture_dir = os.environ.get("DUDU_FEED_FIXTURES")
+        if fixture_dir and items:
+            directory = pathlib.Path(fixture_dir)
+            directory.mkdir(parents=True, exist_ok=True)
+            key = hashlib.sha256(url.encode()).hexdigest()
+            charset = ""
+            content_type = result.get("content_type") or ""
+            match = re.search(r'charset\s*=\s*["\']?([a-zA-Z0-9._-]+)', content_type, re.I)
+            if match:
+                charset = match.group(1)
+            (directory / (key + ".xml")).write_bytes(raw)
+            (directory / (key + ".meta")).write_text(name + "\n" + url + "\n" + charset + "\n", encoding="utf-8")
     except Exception as exc:
         result.update(result="unverified", error=str(exc))
     result["seconds"] = round(time.monotonic() - start, 2)

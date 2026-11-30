@@ -62,3 +62,6 @@ Reader cache: extracted text only, 5 MiB maximum, seven-day expiry; cache-first 
 
 ## Additional v0.1.3 changes
 PortuGOAL direct feed was verified in CI (9 items); it replaces the international Google News search. Maisfutebol is off by default on new installs due to repeated 403s; it can be enabled manually. Background refresh is hourly with a widget, source status is in settings. Adaptive icon and static widget preview added. Automated API 26/30/35 smoke tests include synthetic photos, regional switching, offline text and bookmark persistence, and record scrolling diagnostics. The per-source public reader layouts remain unverified; no claim of complete extraction or universal paywall detection. Saved photos and extracted text remain bounded, evictable cache rather than permanent archive.
+
+## Build reproducibility and validation
+Official Gradle 8.9 wrapper with published distribution checksum and CI wrapper JAR hash check. Actions pinned to commits. CI runs the actual app parser against temporary live-feed payloads, uploading diagnostics only. Windows owners can run scripts/setup-signing.ps1 locally to create/reuse the private test keystore and configure four GitHub repository secrets. Back up the key and password securely. Never send signing material through chat or commit it.
